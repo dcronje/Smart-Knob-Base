@@ -147,9 +147,9 @@ void CanvasLightRingService::updateAnimation(float deltaTime) {
     // Debug logging for animation progress
     static uint32_t lastLogTime = 0;
     if (esp_timer_get_time() / 1000000 - lastLogTime > 1) { // Log every second
-        ESP_LOGI(TAG, "Animation progress: %.3f, speed: %.2f, type: %d, stops: %zu", 
-                  animationProgress, currentAnimation.speed, static_cast<int>(currentAnimation.type), 
-                  currentAnimation.gradient.stops.size());
+        // ESP_LOGI(TAG, "Animation progress: %.3f, speed: %.2f, type: %d, stops: %zu", 
+        //           animationProgress, currentAnimation.speed, static_cast<int>(currentAnimation.type), 
+        //           currentAnimation.gradient.stops.size());
         lastLogTime = esp_timer_get_time() / 1000000;
     }
     

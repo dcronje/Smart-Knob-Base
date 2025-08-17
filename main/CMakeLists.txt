@@ -2,13 +2,16 @@ idf_component_register(
     SRCS 
         "main.cpp"
         "app/libraries/virtual_canvas/virtual_canvas.cpp"
+        "app/libraries/mt6701/mt6701.cpp"
         "app/services/canvas_light_ring_service.cpp"
+        "app/services/angle_sensor_service.cpp"
         "app/demos/light_ring_demo.cpp"
     INCLUDE_DIRS 
         "."
         "app"
         "app/libraries"
         "app/libraries/virtual_canvas"
+        "app/libraries/mt6701"
         "app/services"
         "app/demos"
     REQUIRES 

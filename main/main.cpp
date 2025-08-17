@@ -14,6 +14,7 @@
 #include "led_strip.h"
 #include "sdkconfig.h"
 #include "app/demos/light_ring_demo.h"
+#include "app/services/angle_sensor_service.h"
 
 static const char *TAG = "example";
 
@@ -104,6 +105,17 @@ extern "C" void app_main(void)
             nullptr
         );
         ESP_LOGI(TAG, "Light ring demo task created successfully");
+        
+        // Create the angle sensor service task
+        xTaskCreate(
+            angleSensorServiceTask,
+            "AngleSensorService",
+            8192,  // Increased stack size to prevent overflow
+            nullptr,
+            ANGLE_SENSOR_SERVICE_TASK_PRIORITY,
+            nullptr
+        );
+        ESP_LOGI(TAG, "Angle sensor service task created successfully");
         
         // Don't configure the main LED since we're using the light ring
         ESP_LOGI(TAG, "Light ring demo active - main LED disabled");
