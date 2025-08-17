@@ -1,142 +1,138 @@
-/* Blink Example
-
-   This example code is in the Public Domain (or CC0 licensed, at your option.)
-
-   Unless required by applicable law or agreed to in writing, this
-   software is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
-   CONDITIONS OF ANY KIND, either express or implied.
-*/
-#include <stdio.h>
+#include <vector>
+#include <cstdio>
+#include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "driver/gpio.h"
-#include "esp_log.h"
-#include "led_strip.h"
-#include "sdkconfig.h"
-#include "app/demos/light_ring_demo.h"
-#include "app/services/angle_sensor_service.h"
 
-static const char *TAG = "example";
+#include "app/demos/light_ring_demo.h"           // your existing
+#include "app/services/angle_sensor_service.h"   // your existing MT6701 service
+#include "app/services/motor_service.h"
+#include "app/libraries/tmc6300/tmc6300.h"
+#include "constants.h"
 
-/* Use project configuration menu (idf.py menuconfig) to choose the GPIO to blink,
-   or you can edit the following line and set a number here.
-*/
-#define BLINK_GPIO CONFIG_BLINK_GPIO
+static const char* TAG = "main";
 
-static uint8_t s_led_state = 0;
-
-#ifdef CONFIG_BLINK_LED_STRIP
-
-static led_strip_handle_t led_strip;
-
-static void blink_led(void)
-{
-    /* If the addressable LED is enabled */
-    if (s_led_state) {
-        /* Set the LED pixel using RGB from 0 (0%) to 255 (100%) for each color */
-        led_strip_set_pixel(led_strip, 0, 16, 16, 16);
-        /* Refresh the strip to send data */
-        led_strip_refresh(led_strip);
-    } else {
-        /* Set all LED off to clear all pixels */
-        led_strip_clear(led_strip);
+// Simple fault monitor task
+void simpleFaultMonitorTask(void* params) {
+    ESP_LOGI(TAG, "Simple fault monitor task started on core %d", xPortGetCoreID());
+    
+    // Configure GPIO as input
+    gpio_config_t io_conf = {};
+    io_conf.pin_bit_mask = (1ULL << MOTOR_FAULT_GPIO);
+    io_conf.mode = GPIO_MODE_INPUT;
+    io_conf.pull_up_en = GPIO_PULLUP_DISABLE;
+    io_conf.pull_down_en = GPIO_PULLDOWN_DISABLE;
+    
+    esp_err_t ret = gpio_config(&io_conf);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to configure GPIO %d: %s", MOTOR_FAULT_GPIO, esp_err_to_name(ret));
+        vTaskDelete(nullptr);
+        return;
+    }
+    
+    ESP_LOGI(TAG, "GPIO %d configured as input", MOTOR_FAULT_GPIO);
+    
+    // Get initial state
+    bool previous_state = gpio_get_level((gpio_num_t)MOTOR_FAULT_GPIO);
+    ESP_LOGI(TAG, "Initial GPIO %d state: %s", MOTOR_FAULT_GPIO, previous_state ? "HIGH" : "LOW");
+    
+    uint32_t poll_count = 0;
+    
+    while (true) {
+        // Read current state
+        bool current_state = gpio_get_level((gpio_num_t)MOTOR_FAULT_GPIO);
+        
+        // Log every 100 polls (every 5 seconds)
+        poll_count++;
+        if (poll_count % 100 == 0) {
+            ESP_LOGI(TAG, "Poll %lu: GPIO %d = %s", poll_count, MOTOR_FAULT_GPIO, current_state ? "HIGH" : "LOW");
+        }
+        
+        // Check for state change
+        if (current_state != previous_state) {
+            ESP_LOGI(TAG, "GPIO %d CHANGED: %s -> %s", MOTOR_FAULT_GPIO, 
+                     previous_state ? "HIGH" : "LOW", 
+                     current_state ? "HIGH" : "LOW");
+            previous_state = current_state;
+        }
+        
+        // Wait 50ms
+        vTaskDelay(pdMS_TO_TICKS(50));
     }
 }
 
-static void configure_led(void)
-{
-    ESP_LOGI(TAG, "Example configured to blink addressable LED!");
-    /* LED strip initialization with the GPIO and pixels number*/
-    led_strip_config_t strip_config = {};
-    strip_config.strip_gpio_num = BLINK_GPIO;
-    strip_config.max_leds = 1; // at least one LED on board
-    strip_config.led_model = LED_MODEL_WS2812;
-    strip_config.color_component_format = LED_STRIP_COLOR_COMPONENT_FMT_GRB;
-#if CONFIG_BLINK_LED_STRIP_BACKEND_RMT
-    led_strip_rmt_config_t rmt_config = {};
-    rmt_config.resolution_hz = 10 * 1000 * 1000; // 10MHz
-    rmt_config.flags.with_dma = false;
-    ESP_ERROR_CHECK(led_strip_new_rmt_device(&strip_config, &rmt_config, &led_strip));
-#elif CONFIG_BLINK_LED_STRIP_BACKEND_SPI
-    led_strip_spi_config_t spi_config = {};
-    spi_config.spi_bus = SPI2_HOST;
-    spi_config.flags.with_dma = true;
-    ESP_ERROR_CHECK(led_strip_new_spi_device(&strip_config, &spi_config, &led_strip));
-#else
-#error "unsupported LED strip backend"
-#endif
-    /* Set all LED off to clear all pixels */
-    led_strip_clear(led_strip);
+// angle callback (degrees)
+static float angle_cb_degrees() {
+    return getCurrentAngle();
 }
-
-#elif CONFIG_BLINK_LED_GPIO
-
-static void blink_led(void)
-{
-    /* Set the GPIO level according to the state (LOW or HIGH)*/
-    gpio_set_level(BLINK_GPIO, s_led_state);
-}
-
-static void configure_led(void)
-{
-    ESP_LOGI(TAG, "Example configured to blink GPIO LED!");
-    gpio_reset_pin(BLINK_GPIO);
-    /* Set the GPIO as a push/pull output */
-    gpio_set_direction(BLINK_GPIO, GPIO_MODE_OUTPUT);
-}
-
-#else
-#error "unsupported LED type"
-#endif
 
 extern "C" void app_main(void)
 {
-    /* Initialize and start the light ring demo */
-    ESP_LOGI(TAG, "Starting light ring demo...");
-    esp_err_t ret = initLightRingGPIO();
-    if (ret == ESP_OK) {
-        // Create the light ring demo task
-        xTaskCreate(
-            lightRingDemoTask,
-            "LightRingDemo",
-            4096,
-            nullptr,
-            2,
-            nullptr
-        );
-        ESP_LOGI(TAG, "Light ring demo task created successfully");
-        
-        // Create the angle sensor service task
-        xTaskCreate(
-            angleSensorServiceTask,
-            "AngleSensorService",
-            8192,  // Increased stack size to prevent overflow
-            nullptr,
-            ANGLE_SENSOR_SERVICE_TASK_PRIORITY,
-            nullptr
-        );
-        ESP_LOGI(TAG, "Angle sensor service task created successfully");
-        
-        // Don't configure the main LED since we're using the light ring
-        ESP_LOGI(TAG, "Light ring demo active - main LED disabled");
-    } else {
-        ESP_LOGE(TAG, "Failed to initialize light ring GPIO: %s", esp_err_to_name(ret));
-        
-        // Fallback to main LED if light ring fails
-        ESP_LOGI(TAG, "Falling back to main LED...");
-        configure_led();
-        
-        while (true) {
-            ESP_LOGI(TAG, "Turning the LED %s!", s_led_state == true ? "ON" : "OFF");
-            blink_led();
-            /* Toggle the LED state */
-            s_led_state = !s_led_state;
-            vTaskDelay(CONFIG_BLINK_PERIOD / portTICK_PERIOD_MS);
-        }
+    ESP_LOGI(TAG, "Booting…");
+
+    // Light ring GPIO (unchanged)
+    if (initLightRingGPIO() == ESP_OK) {
+        ESP_LOGI(TAG, "Light ring GPIO initialized");
     }
 
-    // Keep the main task alive for the light ring demo
-    while (true) {
-        vTaskDelay(pdMS_TO_TICKS(1000));
+    // Create simple fault monitor task
+    BaseType_t ret = xTaskCreatePinnedToCore(
+        simpleFaultMonitorTask,
+        "fault_monitor",
+        4096,
+        nullptr,
+        5,  // Priority 5
+        nullptr,
+        0   // Core 0
+    );
+    
+    if (ret != pdPASS) {
+        ESP_LOGE(TAG, "Failed to create fault monitor task: %d", ret);
+    } else {
+        ESP_LOGI(TAG, "Simple fault monitor task created successfully");
+    }
+
+    // Angle sensor task
+    xTaskCreate(
+        angleSensorServiceTask,
+        "AngleSensorService",
+        8192,
+        nullptr,
+        ANGLE_SENSOR_SERVICE_TASK_PRIORITY,
+        nullptr
+    );
+
+    // Build the TMC6300 driver instance
+    TMC6300::Pins pins{
+        .a_high = (gpio_num_t)MOTOR_PHASE_A_HIGH_GPIO,
+        .a_low  = (gpio_num_t)MOTOR_PHASE_A_LOW_GPIO,
+        .b_high = (gpio_num_t)MOTOR_PHASE_B_HIGH_GPIO,
+        .b_low  = (gpio_num_t)MOTOR_PHASE_B_LOW_GPIO,
+        .c_high = (gpio_num_t)MOTOR_PHASE_C_HIGH_GPIO,
+        .c_low  = (gpio_num_t)MOTOR_PHASE_C_LOW_GPIO,
+        .en     = (gpio_num_t)MOTOR_ENABLE_GPIO,   // SparkFun may not expose this
+        .fault  = (gpio_num_t)MOTOR_FAULT_GPIO,
+        .has_en = false                            // set true only if EN is actually wired
+    };
+    static TMC6300 drv(pins, /*pwm*/20000);
+
+    // Motor service with Scott-style detents
+    MotorService::Params p;
+    p.detent_width_deg = 15.0f;
+    p.snap_point       = 0.60f;
+    p.stiffness        = 0.50f;
+    p.torque_limit     = 0.60f;
+    p.loop_period_ms   = 2;
+    p.soft_start_ms    = 350;
+
+    static MotorService motor(drv, &angle_cb_degrees, p);
+    motor.start(/*prio*/5, /*core*/0);
+
+    // Idle forever
+    while (true) { 
+        ESP_LOGI(TAG, "Main loop running...");
+        vTaskDelay(pdMS_TO_TICKS(5000)); 
     }
 }

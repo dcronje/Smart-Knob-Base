@@ -3,8 +3,11 @@ idf_component_register(
         "main.cpp"
         "app/libraries/virtual_canvas/virtual_canvas.cpp"
         "app/libraries/mt6701/mt6701.cpp"
+        "app/libraries/tmc6300/tmc6300.cpp"
         "app/services/canvas_light_ring_service.cpp"
         "app/services/angle_sensor_service.cpp"
+        "app/services/motor_service.cpp"
+        "app/services/fault_monitor_service.cpp"
         "app/demos/light_ring_demo.cpp"
     INCLUDE_DIRS 
         "."
@@ -18,4 +21,5 @@ idf_component_register(
         "driver"
         "espressif__led_strip"
         "esp_timer"
+        "esp_driver_mcpwm"
 )
