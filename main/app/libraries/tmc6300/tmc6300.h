@@ -10,59 +10,70 @@
 #include "constants.h"
 
 #ifndef MOTOR_POLE_PAIRS
-// Scott's gimbal motor is 14 poles => 7 pole pairs
+// Default: 14 poles -> 7 pole pairs
 #define MOTOR_POLE_PAIRS 7
 #endif
 
 class TMC6300 {
 public:
-    // PWM only on high-sides (as Scott does in firmware), low-sides are plain GPIO
     struct Pins {
-        gpio_num_t a_high, a_low;
-        gpio_num_t b_high, b_low;
-        gpio_num_t c_high, c_low;
-        gpio_num_t en;     // optional (SparkFun board often doesn't expose this)
-        gpio_num_t fault;  // DIAG/FAULT, active low (open-drain)
+        gpio_num_t a_high;
+        gpio_num_t a_low;
+        gpio_num_t b_high;
+        gpio_num_t b_low;
+        gpio_num_t c_high;
+        gpio_num_t c_low;
+        gpio_num_t en;
+        gpio_num_t fault;
         bool       has_en;
     };
 
-    using AngleFn = float (*)(); // returns mechanical angle in degrees [0..360)
+    using AngleFn = float (*)(); // returns mechanical degrees [0..360)
 
     explicit TMC6300(const Pins& pins, int pwm_hz = 20000)
     : pins_(pins), pwm_hz_(pwm_hz) {}
 
-    esp_err_t initialize();     // MCPWM + GPIO
-    esp_err_t enable();         // enable + bootstrap "wake"
+    // Init GPIO + MCPWM
+    esp_err_t initialize();
+
+    // Enable power stage (and perform a short bootstrap kick)
+    esp_err_t enable();
     void      disable();
 
-    bool      faultActive() const;  // true if FAULT pin reads low
-    bool      ready() const { return initialized_ && enabled_; }
+    // Fault pin (true = fault active)
+    bool      faultActive() const;
 
-    // "Scott style" helper: compute unipolar UVW from torque+angle and update PWM
-    esp_err_t setTorqueAtAngle(float torque /*0..1*/, float mech_angle_deg);
-    void      setPhaseVoltage(float ua, float ub, float uc); // 0..1 duty for A/B/C high-sides
+    // ---- Commutation helpers ----
+    // Set a raw phase duty (0..1). High-sides are PWM'd; low-sides are off.
+    void setPhaseVoltage(float dutyA, float dutyB, float dutyC);
 
-    void      buzzTest(uint16_t ms = 150);
-    void      phaseBuzzSelfTest();
-    void      sixStepKick(uint16_t ms_per_step = 200);
-    void      calibrate(AngleFn get_angle = nullptr) { (void)get_angle; /* placeholder */ }
+    // Sinusoidal commutation at a mechanical angle (deg), with normalized torque magnitude (0..1).
+    // If you want negative torque, pass negative value; we'll flip electrical angle by 180°.
+    void setTorqueAtAngle(float torque_norm, float mech_deg);
+
+    void setElectricalVectorDeg(float elec_deg, float mag);  // hold a stator vector at elec angle
+    void setInvertElectrical(bool inv) { invert_elec_ = inv; }
+    void setElectricalOffsetDeg(float off) { elec_offset_deg_ = off; }
 
 private:
+    bool  invert_elec_ = false;
+
     esp_err_t initGPIO();
     esp_err_t initMCPWM();
-    void      wakeBootstrapKick_(uint16_t ms_each_phase = 10);
 
-    inline uint32_t dutyToTicks(float duty) const {
-        if (duty <= 0) return 0;
-        if (duty >= 1) return period_ticks_;
-        return static_cast<uint32_t>(duty * period_ticks_);
-    }
+    // quick helpers
+    static inline int idx_max3(float a, float b, float c) { return (a>=b && a>=c)?0 : (b>=c?1:2); }
+    static inline int idx_min3(float a, float b, float c) { return (a<=b && a<=c)?0 : (b<=c?1:2); }
+
+    inline void HS(int a, int b, int c); // set high side PWM enables (1=on with current cmp, 0=off)
+    inline void LS(int a, int b, int c); // set low sides (1=ON, 0=OFF)
+
 
 private:
     Pins pins_;
     int  pwm_hz_;
 
-    // MCPWM v2 handles
+    // MCPWM v2 handles (one timer + three operators/generators)
     mcpwm_timer_handle_t     timer_  = nullptr;
     mcpwm_oper_handle_t      op_[3]  = {nullptr, nullptr, nullptr};
     mcpwm_gen_handle_t       genH_[3]= {nullptr, nullptr, nullptr};
@@ -70,6 +81,8 @@ private:
 
     uint32_t                 resolution_hz_ = 10'000'000; // 10 MHz
     uint32_t                 period_ticks_  = 0;
+
+    float                    elec_offset_deg_ = 0.0f;
 
     bool                     initialized_   = false;
     bool                     enabled_       = false;
