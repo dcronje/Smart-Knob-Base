@@ -4,6 +4,17 @@
 #include <cmath>
 #include <algorithm>
 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846f
+#endif
+
+// 🎯 HARDCODED CALIBRATION VALUES - Working values from auto-calibration
+// Set this to true to use hardcoded values instead of auto-calibration
+static const bool USE_HARDCODED_CALIBRATION = true; // set true if you want to force these
+static const float HARDCODED_ZERO_ELECTRICAL_OFFSET = 5.100103f;
+static const bool  HARDCODED_DIRECTION_CW = false;   // false == CCW
+static const uint32_t HARDCODED_POLE_PAIRS = 7;
+
 static const char* TAG = "SimpleFOCMotor";
 
 // Smooth haptic detent calculation  
@@ -110,28 +121,47 @@ esp_err_t SimpleFOCMotorService::initialize() {
     // Set pole pairs before FOC init (like Scott's working code)
     motor_->pole_pairs = cfg_.pole_pairs;
 
-    // Initialize FOC with SimpleFOC auto-calibration (like Scott's calibration)
-    ESP_LOGI(TAG, "Initializing FOC with SimpleFOC auto-calibration...");
-    ESP_LOGI(TAG, "Motor may move slightly during calibration - this is normal");
-    
-    // Let SimpleFOC automatically determine electrical offset and direction
-    // This is the same approach Scott's calibration routine uses
-    int foc_result = motor_->initFOC();  // No parameters = auto-calibration
-    
-    if (foc_result != 1) {
-        ESP_LOGE(TAG, "FOC auto-calibration failed: %d", foc_result);
-        ESP_LOGE(TAG, "Trying manual calibration with common values...");
-        
-        // Fallback: try common working values
-        float electrical_offset = 0.0f;      // Start with 0 offset
-        Direction motor_direction = Direction::CW;
-        foc_result = motor_->initFOC(electrical_offset, motor_direction);
-        
-        if (foc_result != 1) {
-            ESP_LOGE(TAG, "Manual FOC initialization also failed: %d", foc_result);
-            return ESP_ERR_INVALID_STATE;
-        }
-    }
+         // Calibration logic: hardcoded values or auto-calibration
+     int foc_result = 0;
+     
+     if (USE_HARDCODED_CALIBRATION) {
+         // Use hardcoded calibration values
+         ESP_LOGI(TAG, "Using hardcoded calibration values...");
+         motor_->pole_pairs = HARDCODED_POLE_PAIRS;
+         foc_result = motor_->initFOC(HARDCODED_ZERO_ELECTRICAL_OFFSET, 
+                                    HARDCODED_DIRECTION_CW ? Direction::CW : Direction::CCW);
+         if (foc_result == 1) {
+             ESP_LOGI(TAG, "FOC OK (hardcoded): zero_elec=%.3f dir=%s",
+                      motor_->zero_electric_angle,
+                      (motor_->sensor_direction == Direction::CW ? "CW" : "CCW"));
+         } else {
+             ESP_LOGW(TAG, "Hardcoded calibration failed, falling back to auto-calibration");
+         }
+     }
+     
+     // If hardcoded failed or not enabled, try auto-calibration
+     if (foc_result != 1) {
+         ESP_LOGI(TAG, "Initializing FOC with SimpleFOC auto-calibration...");
+         ESP_LOGI(TAG, "Motor may move slightly during calibration - this is normal");
+         
+         // Let SimpleFOC automatically determine electrical offset and direction
+         foc_result = motor_->initFOC();  // No parameters = auto-calibration
+         
+         if (foc_result != 1) {
+             ESP_LOGE(TAG, "FOC auto-calibration failed: %d", foc_result);
+             ESP_LOGE(TAG, "Trying manual calibration with common values...");
+             
+             // Fallback: try common working values
+             float electrical_offset = 0.0f;      // Start with 0 offset
+             Direction motor_direction = Direction::CW;
+             foc_result = motor_->initFOC(electrical_offset, motor_direction);
+             
+             if (foc_result != 1) {
+                 ESP_LOGE(TAG, "Manual FOC initialization also failed: %d", foc_result);
+                 return ESP_ERR_INVALID_STATE;
+             }
+         }
+     }
     
     // Log the successful values
     ESP_LOGI(TAG, "FOC initialization successful!");
