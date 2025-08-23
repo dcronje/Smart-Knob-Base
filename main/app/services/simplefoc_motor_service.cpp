@@ -7,8 +7,8 @@
 static const char* TAG = "SimpleFOCMotor";
 
 // Smooth haptic detent calculation  
-float calculateDetentTorque(float angle_deg, float detent_spacing = 15.0f, float strength = 0.8f) {
-    // Calculate detent position (24 detents per rotation)
+float calculateDetentTorque(float angle_deg, float detent_spacing, float strength, float window_size = 6.0f) {
+    // Calculate detent position (dynamic detents per rotation)
     float detent_angle = std::fmod(angle_deg, detent_spacing);
     if (detent_angle < 0) detent_angle += detent_spacing;
     
@@ -18,8 +18,8 @@ float calculateDetentTorque(float angle_deg, float detent_spacing = 15.0f, float
     
     // Apply torque to pull towards detent center with smooth window
     float torque = 0.0f;
-    if (distance_from_center < 6.0f) { // Larger window for smoother feel
-        float normalized_distance = distance_from_center / 6.0f;
+    if (distance_from_center < window_size) { // Dynamic window size
+        float normalized_distance = distance_from_center / window_size;
         // Use cubic falloff for smoother transitions
         float falloff = (1.0f - normalized_distance) * (1.0f - normalized_distance) * (1.0f - normalized_distance);
         torque = strength * falloff * (detent_angle > detent_center ? 1.0f : -1.0f);
@@ -90,12 +90,12 @@ esp_err_t SimpleFOCMotorService::initialize() {
     motor_->voltage_limit = 5;                       // Scott's exact value
     motor_->velocity_limit = 10000;                  // Scott's exact value
 
-    // Configure PID (Scott's exact values)
-    motor_->PID_velocity.P = 4;                      // Scott's exact value
-    motor_->PID_velocity.I = 0;                      // Scott's exact value  
-    motor_->PID_velocity.D = 0.04f;                  // Scott's exact value
-    motor_->PID_velocity.output_ramp = 10000;        // Scott's exact value
-    motor_->PID_velocity.limit = 10;                 // Scott's exact value
+    // Configure PID (tuned for stability - no jitter)
+    motor_->PID_velocity.P = 2.0f;                   // Reduced P for less oscillation
+    motor_->PID_velocity.I = 0.1f;                   // Small I for position settling
+    motor_->PID_velocity.D = 0.2f;                   // Increased D for better damping
+    motor_->PID_velocity.output_ramp = 5000;         // Reduced ramp for smoother response
+    motor_->PID_velocity.limit = 8;                  // Slightly reduced limit
 
     // Link sensor to motor
     motor_->linkSensor(sensor_);
@@ -110,14 +110,34 @@ esp_err_t SimpleFOCMotorService::initialize() {
     // Set pole pairs before FOC init (like Scott's working code)
     motor_->pole_pairs = cfg_.pole_pairs;
 
-    // Initialize FOC (like Scott's working code)
-    ESP_LOGI(TAG, "Initializing FOC with pole_pairs=%d...", motor_->pole_pairs);
-    int foc_result = motor_->initFOC(0.0f, Direction::CW);  // SimpleFOC returns int, not esp_err_t
-    if (foc_result != 1) {  // SimpleFOC returns 1 for success, not ESP_OK (0)
-        ESP_LOGE(TAG, "FOC initialization failed: %d", foc_result);
-        return ESP_ERR_INVALID_STATE;
+    // Initialize FOC with SimpleFOC auto-calibration (like Scott's calibration)
+    ESP_LOGI(TAG, "Initializing FOC with SimpleFOC auto-calibration...");
+    ESP_LOGI(TAG, "Motor may move slightly during calibration - this is normal");
+    
+    // Let SimpleFOC automatically determine electrical offset and direction
+    // This is the same approach Scott's calibration routine uses
+    int foc_result = motor_->initFOC();  // No parameters = auto-calibration
+    
+    if (foc_result != 1) {
+        ESP_LOGE(TAG, "FOC auto-calibration failed: %d", foc_result);
+        ESP_LOGE(TAG, "Trying manual calibration with common values...");
+        
+        // Fallback: try common working values
+        float electrical_offset = 0.0f;      // Start with 0 offset
+        Direction motor_direction = Direction::CW;
+        foc_result = motor_->initFOC(electrical_offset, motor_direction);
+        
+        if (foc_result != 1) {
+            ESP_LOGE(TAG, "Manual FOC initialization also failed: %d", foc_result);
+            return ESP_ERR_INVALID_STATE;
+        }
     }
-    ESP_LOGI(TAG, "FOC initialization successful");
+    
+    // Log the successful values
+    ESP_LOGI(TAG, "FOC initialization successful!");
+    ESP_LOGI(TAG, "Using electrical offset: %.3f rad", motor_->zero_electric_angle);
+    ESP_LOGI(TAG, "Using direction: %s", motor_->sensor_direction == Direction::CW ? "CW" : "CCW");
+    ESP_LOGI(TAG, "Note: These values can be fine-tuned later for optimal performance");
 
     // Configure for haptic feedback
     motor_->voltage_limit = cfg_.max_torque;
@@ -255,24 +275,77 @@ void SimpleFOCMotorService::task() {
         
         float current_velocity = motor_->shaft_velocity;
         
-        // Calculate haptic torque based on current angle (smoother parameters)
-        float haptic_torque = calculateDetentTorque(current_angle, 15.0f, 0.8f);
+                    // Calculate haptic feedback using Scott's position-based approach
+        float torque_output = 0.0f;
         
-        // Apply haptic torque directly (like Scott's working code)
-        motor_->move(haptic_torque);
+        if (haptic_cfg_.enabled) {
+            // SIMPLE TEST: Direct torque without PID for testing
+            float detent_spacing_deg = 360.0f / haptic_cfg_.detent_count;  // degrees per detent
+            
+            // Find nearest detent position
+            float nearest_detent = round(current_angle / detent_spacing_deg) * detent_spacing_deg;
+            
+            // Calculate angle error in degrees
+            float angle_error_deg = current_angle - nearest_detent;
+            
+            // Dynamic torque calculation - scales with detent density
+            if (std::abs(angle_error_deg) > 0.5f) {  // Only apply torque if away from center
+                // Scale torque multiplier based on detent count (more detents = stronger torque needed)
+                float torque_multiplier;
+                if (haptic_cfg_.detent_count >= 120) {
+                    torque_multiplier = 0.20f;  // Ultra-fine: very strong torque
+                } else if (haptic_cfg_.detent_count >= 60) {
+                    torque_multiplier = 0.15f;  // Fine: strong torque
+                } else if (haptic_cfg_.detent_count >= 36) {
+                    torque_multiplier = 0.12f;  // Medium: moderate torque
+                } else {
+                    torque_multiplier = 0.05f;  // Coarse: gentle torque (current working value)
+                }
+                
+                torque_output = -angle_error_deg * torque_multiplier;
+                
+                // Dynamic torque limits based on detent density
+                float max_torque;
+                if (haptic_cfg_.detent_count >= 120) {
+                    max_torque = 0.8f;  // Ultra-fine: high limit
+                } else if (haptic_cfg_.detent_count >= 60) {
+                    max_torque = 0.6f;  // Fine: medium-high limit
+                } else if (haptic_cfg_.detent_count >= 36) {
+                    max_torque = 0.5f;  // Medium: medium limit
+                } else {
+                    max_torque = 0.3f;  // Coarse: low limit (current working value)
+                }
+                
+                // Clamp torque to dynamic limits
+                if (torque_output > max_torque) torque_output = max_torque;
+                if (torque_output < -max_torque) torque_output = -max_torque;
+            } else {
+                torque_output = 0.0f;  // At detent center, no torque needed
+            }
+            
+            // Debug: log the simple calculation
+            static uint32_t debug_count = 0;
+            if (++debug_count % 100 == 1) {
+                ESP_LOGI(TAG, "SIMPLE_TEST: angle=%.1f°, nearest_detent=%.1f°, error=%.2f°, torque=%.3f", 
+                         current_angle, nearest_detent, angle_error_deg, torque_output);
+            }
+        }
+        
+        // Apply calculated torque (Scott's method)
+        motor_->move(torque_output);
         
         // Debug: log the actual motor command
         static uint32_t motor_cmd_count = 0;
         if (++motor_cmd_count % 10 == 1) {
-            ESP_LOGI(TAG, "MOTOR_CMD: haptic_torque=%.3f, target=%.3f", 
-                     haptic_torque, motor_->target);
+            ESP_LOGI(TAG, "MOTOR_CMD: torque_output=%.3f, target=%.3f", 
+                     torque_output, motor_->target);
         }
         
                 // Debug: log when we have significant torque
         static uint32_t haptic_log_count = 0;
-        if (std::abs(haptic_torque) > 0.1f && ++haptic_log_count % 20 == 1) {
+        if (std::abs(torque_output) > 0.1f && ++haptic_log_count % 20 == 1) {
             ESP_LOGI(TAG, "HAPTIC: angle=%.1f°, torque=%.3f",
-                     current_angle, haptic_torque);
+                     current_angle, torque_output);
         }
         
         // Additional debug: log motor state occasionally
@@ -287,7 +360,7 @@ void SimpleFOCMotorService::task() {
         static uint32_t iteration = 0;
         if (++iteration % 1000 == 0) {
             ESP_LOGI(TAG, "Motor task running - angle: %.2f°, velocity: %.2f, torque: %.2f", 
-                     current_angle, current_velocity, haptic_torque);
+                     current_angle, current_velocity, torque_output);
         }
         
         // Wait for next cycle
@@ -295,4 +368,92 @@ void SimpleFOCMotorService::task() {
     }
     
     ESP_LOGI(TAG, "SimpleFOC motor task stopped");
+}
+
+// ---- Real-time haptic configuration methods ----
+
+void SimpleFOCMotorService::setHapticConfig(const HapticConfig& haptic_cfg) {
+    haptic_cfg_ = haptic_cfg;
+    ESP_LOGI(TAG, "Haptic config updated: %d detents, strength=%.2f, window=%.1f°, enabled=%s", 
+             haptic_cfg_.detent_count, haptic_cfg_.strength, haptic_cfg_.window_size, 
+             haptic_cfg_.enabled ? "true" : "false");
+}
+
+void SimpleFOCMotorService::setDetentCount(int detent_count) {
+    if (detent_count > 0 && detent_count <= 360) {
+        haptic_cfg_.detent_count = detent_count;
+        
+        // Auto-scale window size for optimal stability
+        float detent_spacing = 360.0f / detent_count;
+        float optimal_window = detent_spacing * 0.6f;  // 60% of spacing for stability
+        haptic_cfg_.window_size = std::max(optimal_window, 1.0f);  // Minimum 1°
+        
+        // Auto-scale haptic strength for fine detents
+        if (detent_count >= 120) {
+            // Ultra-fine detents (≤3° spacing) - stronger but stable
+            haptic_cfg_.strength = 0.8f;  // Increased from 0.3f
+        } else if (detent_count >= 60) {
+            // Fine detents (≤6° spacing) - moderate strength  
+            haptic_cfg_.strength = 0.6f;  // Slightly increased
+        } else {
+            // Coarse detents (>6° spacing) - normal strength
+            haptic_cfg_.strength = 0.8f;
+        }
+        
+        // Auto-tune PID using Scott's approach (strength * 4) - INCREASED FOR HAPTICS
+        if (motor_) {
+            // Scott's formula: P = detent_strength_unit * 4 - INCREASED FOR FEELING
+            float detent_strength_unit = haptic_cfg_.strength;
+            motor_->PID_velocity.P = detent_strength_unit * 3.0f;  // INCREASED from 1.0f to 3.0f
+            motor_->PID_velocity.I = 0.0f;                         // Scott uses 0
+            motor_->PID_velocity.limit = 8.0f;                     // INCREASED from 5.0f to 8.0f
+            
+            // Scott's D factor calculation (simplified version) - INCREASED
+            if (detent_count >= 120) {
+                // Very fine detents - minimal D to avoid noise
+                motor_->PID_velocity.D = detent_strength_unit * 0.02f;  // INCREASED from 0.01f
+            } else if (detent_count >= 60) {
+                // Fine detents - moderate D
+                motor_->PID_velocity.D = detent_strength_unit * 0.04f;  // INCREASED from 0.02f
+            } else {
+                // Coarse detents - higher D
+                motor_->PID_velocity.D = detent_strength_unit * 0.06f;  // INCREASED from 0.04f
+            }
+            
+            ESP_LOGI(TAG, "PID tuned (INCREASED for haptics): P=%.1f, I=%.1f, D=%.3f, limit=%.0f", 
+                     motor_->PID_velocity.P, motor_->PID_velocity.I, motor_->PID_velocity.D, motor_->PID_velocity.limit);
+        }
+        
+        ESP_LOGI(TAG, "Detent count changed to %d (spacing: %.1f°, window: %.1f°, strength: %.2f)", 
+                 detent_count, detent_spacing, haptic_cfg_.window_size, haptic_cfg_.strength);
+    } else {
+        ESP_LOGW(TAG, "Invalid detent count: %d (must be 1-360)", detent_count);
+    }
+}
+
+void SimpleFOCMotorService::setHapticStrength(float strength) {
+    if (strength >= 0.0f && strength <= 2.0f) {
+        haptic_cfg_.strength = strength;
+        ESP_LOGI(TAG, "Haptic strength changed to %.2f", strength);
+    } else {
+        ESP_LOGW(TAG, "Invalid haptic strength: %.2f (must be 0.0-2.0)", strength);
+    }
+}
+
+void SimpleFOCMotorService::setHapticWindow(float window_size) {
+    if (window_size > 0.0f && window_size <= 30.0f) {
+        haptic_cfg_.window_size = window_size;
+        ESP_LOGI(TAG, "Haptic window size changed to %.1f°", window_size);
+    } else {
+        ESP_LOGW(TAG, "Invalid window size: %.1f (must be 0.1-30.0)", window_size);
+    }
+}
+
+void SimpleFOCMotorService::enableHaptics(bool enabled) {
+    haptic_cfg_.enabled = enabled;
+    ESP_LOGI(TAG, "Haptics %s", enabled ? "enabled" : "disabled");
+}
+
+SimpleFOCMotorService::HapticConfig SimpleFOCMotorService::getHapticConfig() const {
+    return haptic_cfg_;
 }

@@ -11,7 +11,7 @@
 // Service that runs the high-rate FOC control loop using ESP SimpleFOC
 class SimpleFOCMotorService {
 public:
-    using AngleFn = std::function<float()>; // returns mechanical degrees [0..360)
+
 
     struct Config {
         int   loop_hz      = 4000;   // control rate
@@ -23,13 +23,21 @@ public:
         float max_torque  = 5.0f;    // maximum torque output
     };
 
-    // Construct with angle callback and config
-    SimpleFOCMotorService(AngleFn get_angle_deg, const Config& cfg)
-    : get_angle_deg_(get_angle_deg), cfg_(cfg) {}
+    // Real-time haptic configuration
+    struct HapticConfig {
+        int   detent_count = 24;     // number of detents per rotation (default: 24)
+        float strength     = 0.8f;   // haptic strength (0.0 to 2.0)
+        float window_size = 6.0f;    // detent activation window in degrees
+        bool  enabled     = true;    // enable/disable haptics
+    };
+
+    // Construct with config
+    SimpleFOCMotorService(const Config& cfg)
+    : cfg_(cfg) {}
     
-    // Construct with angle callback only (uses default config)
-    SimpleFOCMotorService(AngleFn get_angle_deg)
-    : get_angle_deg_(get_angle_deg) {}
+    // Construct with default config
+    SimpleFOCMotorService()
+    : SimpleFOCMotorService(Config{}) {}
 
     // ---- Setup / control ----
     void setConfig(const Config& c);
@@ -48,6 +56,14 @@ public:
     float getVelocity() const;
     float getAngle() const;
 
+    // ---- Real-time haptic configuration ----
+    void setHapticConfig(const HapticConfig& haptic_cfg);
+    void setDetentCount(int detent_count);      // Change number of detents on the fly
+    void setHapticStrength(float strength);     // Change haptic strength on the fly
+    void setHapticWindow(float window_size);    // Change activation window on the fly
+    void enableHaptics(bool enabled);           // Enable/disable haptics on the fly
+    HapticConfig getHapticConfig() const;      // Get current haptic config
+
 private:
     static void task_trampoline(void* arg) { reinterpret_cast<SimpleFOCMotorService*>(arg)->task(); }
     void task();
@@ -65,7 +81,6 @@ private:
     void spawn_task(UBaseType_t prio, BaseType_t core);
 
 private:
-    AngleFn          get_angle_deg_{nullptr};
     Config           cfg_{};
     
     // SimpleFOC objects (stack objects like Scott's working code)
@@ -75,6 +90,7 @@ private:
     
     // Haptic control
     float current_torque_{0.0f};
+    HapticConfig haptic_cfg_{};  // Real-time haptic configuration
 
     // state
     TaskHandle_t     th_{nullptr};

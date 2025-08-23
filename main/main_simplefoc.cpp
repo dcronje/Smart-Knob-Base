@@ -13,13 +13,6 @@ static const char* TAG = "SimpleFOC_Main";
 // Global services
 static SimpleFOCMotorService* motor_service = nullptr;
 
-// Placeholder angle function (now unused - real sensor reading happens in SimpleFOC service)
-float get_motor_angle() {
-    // This function is no longer used - angle reading now happens directly 
-    // in SimpleFOCMotorService using motor_->shaft_angle from the MT6701 sensor
-    return 0.0f;
-}
-
 // Motor service task
 void motor_service_task(void* arg) {
     ESP_LOGI(TAG, "Motor service task started");
@@ -35,7 +28,7 @@ void motor_service_task(void* arg) {
         .max_torque = 5.0f
     };
     
-    motor_service = new SimpleFOCMotorService(get_motor_angle, motor_cfg);
+    motor_service = new SimpleFOCMotorService(motor_cfg);
     
     if (!motor_service) {
         ESP_LOGE(TAG, "Failed to create motor service");
@@ -60,6 +53,9 @@ void motor_service_task(void* arg) {
     }
     
     ESP_LOGI(TAG, "Motor service started successfully");
+
+    motor_service->setDetentCount(128);    // 30° spacing - coarse for testing strong haptics
+    // Note: setDetentCount() now auto-configures strength and window for stability
     
     // Keep task alive
     while (1) {
