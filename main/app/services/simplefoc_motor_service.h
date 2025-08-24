@@ -90,10 +90,12 @@ private:
     
     // Haptic control
     float current_torque_{0.0f};
-    HapticConfig haptic_cfg_{};  // Real-time haptic configuration
+    HapticConfig hapticCfg_{};  // Real-time haptic configuration
 
     // state
     TaskHandle_t     th_{nullptr};
     bool             running_{false};
     bool             initialized_{false};
+
+    float detentSpacingDeg_{1.0f};
 };

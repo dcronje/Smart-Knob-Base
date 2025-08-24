@@ -19,7 +19,7 @@ void motor_service_task(void* arg) {
     
     // Initialize motor service
     SimpleFOCMotorService::Config motor_cfg = {
-        .loop_hz = 4000,
+        .loop_hz = 1000,
         .friction = 0.02f,
         .torque_limit = 0.90f,
         .start_offset = 0.0f,
@@ -54,7 +54,7 @@ void motor_service_task(void* arg) {
     
     ESP_LOGI(TAG, "Motor service started successfully");
 
-    motor_service->setDetentCount(32);    // 30° spacing - coarse for testing strong haptics
+    motor_service->setDetentCount(180);    // 30° spacing - coarse for testing strong haptics
     // Note: setDetentCount() now auto-configures strength and window for stability
     
     // Keep task alive
