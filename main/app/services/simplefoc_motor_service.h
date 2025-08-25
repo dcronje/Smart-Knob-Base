@@ -9,9 +9,21 @@
 #include <functional>
 
 // Service that runs the high-rate FOC control loop using ESP SimpleFOC
+
+enum HapticDirection {
+    CLOCKWISE,
+    COUNTER_CLOCKWISE,
+    STATIONARY,
+};
+
+struct LoopValues {
+    float angle;
+    float velocity;
+    HapticDirection direction;
+};
+
 class SimpleFOCMotorService {
 public:
-
 
     struct Config {
         int   loop_hz      = 4000;   // control rate
@@ -65,6 +77,7 @@ public:
     HapticConfig getHapticConfig() const;      // Get current haptic config
 
 private:
+
     static void task_trampoline(void* arg) { reinterpret_cast<SimpleFOCMotorService*>(arg)->task(); }
     void task();
 
@@ -97,5 +110,8 @@ private:
     bool             running_{false};
     bool             initialized_{false};
 
+    float radToDeg(float rad);
+    LoopValues getLoopValues(BLDCMotor* motor, MT6701* sensor);
+    float getTorqueValueForLoopValues(LoopValues values);
     float detentSpacingDeg_{1.0f};
 };

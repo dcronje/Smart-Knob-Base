@@ -17,12 +17,6 @@ static const uint32_t HARDCODED_POLE_PAIRS = 7;
 
 static const char* TAG = "SimpleFOCMotor";
 
-enum HapticDirection {
-    CLOCKWISE,
-    COUNTER_CLOCKWISE,
-    STATIONARY,
-};
-
 // Smooth haptic detent calculation  
 float calculateDetentTorque(float angle_deg, float detent_spacing, float strength, float window_size = 6.0f) {
     // Calculate detent position (dynamic detents per rotation)
@@ -284,6 +278,122 @@ void SimpleFOCMotorService::spawn_task(UBaseType_t prio, BaseType_t core) {
     }
 }
 
+LoopValues SimpleFOCMotorService::getLoopValues(BLDCMotor* motor, MT6701* sensor) {
+    float sensorAngleRad = sensor->getSensorAngle();  // ✅ This is the mechanical angle!
+        
+    // Convert to degrees and normalize to [0, 360)
+    float currentAngle = this->radToDeg(sensorAngleRad);
+    while (currentAngle < 0.0f) currentAngle += 360.0f;
+    while (currentAngle >= 360.0f) currentAngle -= 360.0f;
+
+    float vel = motor->shaft_velocity;
+    float velocityDegreesPerSecond = abs(this->radToDeg(vel));
+
+    static float actualAngle = 0.0f;
+    static HapticDirection actualDirection = STATIONARY;
+
+    // Compensate for angle jitter
+    if (velocityDegreesPerSecond > 10.0f || abs(currentAngle - actualAngle) > 0.3f) {
+        // ESP_LOGI(TAG, "Angle changed: %.1f° -> %.1f°", actualAngle, current_angle);
+        actualAngle = currentAngle;
+        if (vel > 0.0f) {
+            actualDirection = CLOCKWISE;
+        } else if (vel < 0.0f) {
+            actualDirection = COUNTER_CLOCKWISE;
+        } else {
+            actualDirection = STATIONARY;
+        }
+    }
+
+    LoopValues result;
+    result.angle = actualAngle;
+    result.direction = actualDirection;
+    result.velocity = velocityDegreesPerSecond;
+    return result;
+}
+
+float SimpleFOCMotorService::getTorqueValueForLoopValues(LoopValues values) {
+    // Calculate detent positions based on rotation direction
+    float detentSpacing = detentSpacingDeg_;
+    float currentAngle = values.angle;
+    float velocity = values.velocity;
+    
+    // Find the closest detent
+    int closestDetent = (int)std::round(currentAngle / detentSpacing);
+    float detentCenter = closestDetent * detentSpacing;
+    
+    // Calculate distance from detent center
+    float distanceFromCenter = currentAngle - detentCenter;
+    
+    // Normalize distance to [-detentSpacing/2, detentSpacing/2]
+    while (distanceFromCenter > detentSpacing / 2.0f) {
+        distanceFromCenter -= detentSpacing;
+    }
+    while (distanceFromCenter < -detentSpacing / 2.0f) {
+        distanceFromCenter += detentSpacing;
+    }
+    
+    // Calculate window size ensuring at least 50% dead space between detents
+    float maxWindowSize = detentSpacing * 0.25f;  // 25% on each side = 50% total
+    float minWindowSize = detentSpacing * 0.05f;  // 5% on each side = 10% total (minimum)
+    
+    // Use the smaller of: 10% of detent spacing OR 25% of detent spacing
+    // This ensures we never exceed 50% total window size
+    float windowSize = std::min(detentSpacing * 0.1f, maxWindowSize);
+    
+    // Ensure minimum window size for very small detent spacings
+    windowSize = std::max(windowSize, minWindowSize);
+    
+    float peakTorque = 1.0f;
+    
+    // If we're outside the detent window, no torque
+    if (abs(distanceFromCenter) > windowSize) {
+        return 0.0f;
+    }
+    
+    float torque = 0.0f;
+    
+    // Determine if we're approaching or leaving the detent based on velocity and position
+    bool isApproaching = (velocity > 0 && distanceFromCenter < 0) || 
+                         (velocity < 0 && distanceFromCenter > 0);
+    
+    if (isApproaching) {
+        // We're approaching the detent - apply opposing torque
+        // Scale from 0 at window edge to peakTorque at center
+        float progress = (windowSize - abs(distanceFromCenter)) / windowSize;
+        torque = peakTorque * progress;
+        
+        // Apply direction based on velocity (oppose movement)
+        if (velocity > 0) {
+            torque = -torque;  // Negative torque opposes clockwise movement
+        } else {
+            torque = torque;   // Positive torque opposes counter-clockwise movement
+        }
+    } else {
+        // We're leaving the detent - apply aiding torque
+        // Start at 50% of peak and scale down to 0
+        float progress = abs(distanceFromCenter) / windowSize;
+        torque = peakTorque * 0.5f * (1.0f - progress);
+        
+        // Apply direction based on velocity (aid movement)
+        if (velocity > 0) {
+            torque = torque;   // Positive torque aids clockwise movement
+        } else {
+            torque = -torque;  // Negative torque aids counter-clockwise movement
+        }
+    }
+    
+    // Scale torque by velocity to make it feel more responsive
+    float velocityScale = std::min(velocity / 100.0f, 1.0f);  // Scale with velocity, cap at 1.0
+    torque *= velocityScale;
+    
+    // Debug logging (comment out in production)
+    // ESP_LOGI(TAG, "Angle: %.1f°, Detent: %.1f°, Dist: %.2f, Vel: %.1f°/s, Torque: %.3f, Window: %.2f", 
+    //          currentAngle, detentCenter, distanceFromCenter, velocity, torque, windowSize);
+    
+    return torque;
+}
+
 void SimpleFOCMotorService::task() {
     ESP_LOGI(TAG, "SimpleFOC motor task started with running=%d status", running_);
     
@@ -300,162 +410,164 @@ void SimpleFOCMotorService::task() {
         // Run FOC loop
         motor_->loopFOC();
 
-        /*
-        Ideas to explore
-        - Proportional torque based on the center point of the detent
-        - Velocity based event filtering, skip some detents if the velocity is too high
-        - Velocity based torque scaling, scale the torque based on the velocity
-        - Torque shaping CRISP, SMOOTH, HEAVY, LIGHT
-        */
+        // New approach:
+        // 1. Calculate the torque based on the velocity and detent spacing but apply it directly as opposed to 
+        //      setting a timeline
 
-        // 🎯 SMART HAPTIC CALCULATIONS - All in one place!
-        auto calculateHapticTorque = [](HapticDirection direction, float torqueStrength, 
-            float velocityDegreesPerSecond, float velocityCeiling) -> float {
-            // Calculate base torque
-            float torque = (direction == CLOCKWISE) ? -torqueStrength : torqueStrength;
-
-            // Apply velocity scaling
-            float velocityScale = 1.0f - (velocityDegreesPerSecond / velocityCeiling);
-            torque *= velocityScale;
-
-            return torque;
-        };
-        
-        // 🎯 SMART HAPTIC DURATION CALCULATION
-        // Calculate optimal haptic duration based on velocity and detent spacing
-        // This prevents haptic pulses from overlapping at high detent densities
-        auto calculateOptimalHapticDuration = [](float velocityDegreesPerSecond, float detentSpacingDeg) -> int {
-            // Calculate how long it takes to travel through the dead space
-            float deadSpaceDeg = detentSpacingDeg * 0.5f;  // 50% dead space for clear separation
-            
-            // Calculate time to travel through dead space (avoid division by zero)
-            float timeToTravelDeadSpace;
-            if (velocityDegreesPerSecond > 1.0f) {
-                timeToTravelDeadSpace = deadSpaceDeg / velocityDegreesPerSecond;
-            } else {
-                timeToTravelDeadSpace = 0.1f;  // Default 100ms for very slow movement
-            }
-            
-            // Convert to loop cycles (at 1kHz = 1ms per cycle)
-            int optimalCycles = (int)(timeToTravelDeadSpace * 1000.0f);
-            
-            // Ensure minimum and maximum bounds for good haptic feel
-            int minCycles = 5;   // Minimum 5ms haptic pulse (feels responsive)
-            int maxCycles = 50;  // Maximum 50ms haptic pulse (feels controlled)
-            
-            return std::max(minCycles, std::min(maxCycles, optimalCycles));
-        };
-        
-        // Get MECHANICAL angle directly from sensor (not electrical angle!)
-        float sensorAngleRad = sensor_->getSensorAngle();  // ✅ This is the mechanical angle!
-        
-        // Convert to degrees and normalize to [0, 360)
-        float currentAngle = sensorAngleRad * 180.0f / M_PI;
-        while (currentAngle < 0.0f) currentAngle += 360.0f;
-        while (currentAngle >= 360.0f) currentAngle -= 360.0f;
-
-        float vel = motor_->shaft_velocity;
-        float velocityDegreesPerSecond = abs(vel * 180.0f / M_PI);
-
-        static float actualAngle = 0.0f;
-        static float torqueOutput = 0.0f;
-        static int torqueOutputCount = 0;
-        static int torqueOutputDuration = 0;
-        static float maxVelocity = 1450.0f;
-        static float velocityCeiling = 1500.0f;
-        static float torqueStrength = 1.0f;
-        static float angleTriggerThreshold = 0.5f;
-
-        // 🚫 DIRECTION CHANGE PROTECTION - Prevents kickback when changing rotation direction
-        static int directionChangeProtectionCycles = 0;
-        static const int DIRECTION_CHANGE_PROTECTION_TIME = 100;  // 100 cycles = 100ms at 1kHz
-        static HapticDirection lastDirection = STATIONARY;
-        static HapticDirection direction = STATIONARY;
-        // Compensate for angle jitter
-        if (velocityDegreesPerSecond > 10.0f || abs(currentAngle - actualAngle) > 0.3f) {
-            // ESP_LOGI(TAG, "Angle changed: %.1f° -> %.1f°", actualAngle, current_angle);
-            actualAngle = currentAngle;
-            
-            // 🚫 DIRECTION CHANGE DETECTION AND PROTECTION
-            HapticDirection newDirection = STATIONARY;
-            if (vel > 0.0f) {
-                newDirection = CLOCKWISE;
-            } else if (vel < 0.0f) {
-                newDirection = COUNTER_CLOCKWISE;
-            }
-            
-            // Check if direction changed and activate protection
-            if (newDirection != lastDirection && lastDirection != STATIONARY) {
-                directionChangeProtectionCycles = DIRECTION_CHANGE_PROTECTION_TIME;
-                ESP_LOGI(TAG, "🔄 Direction changed from %d to %d, protection active for %d cycles", 
-                         lastDirection, newDirection, DIRECTION_CHANGE_PROTECTION_TIME);
-            }
-            
-            direction = newDirection;
-            lastDirection = newDirection;
-            
-            if (velocityDegreesPerSecond > maxVelocity) {
-                velocityDegreesPerSecond = maxVelocity;
-            }
-        }
-
-        if (hapticCfg_.enabled) {
-            static int lastHapticPoint = 0;
-            static HapticDirection lastTriggeredDirection = STATIONARY;
-            
-            int currentHapticPoint = (int)round(currentAngle / detentSpacingDeg_);
-            float currentHapticAngle = currentHapticPoint * detentSpacingDeg_;
-            
-            if (abs(currentHapticAngle - actualAngle) < angleTriggerThreshold && 
-                (lastHapticPoint != currentHapticPoint) &&
-                directionChangeProtectionCycles <= 0) {  // 🚫 Only allow haptics when protection is off
-                lastHapticPoint = currentHapticPoint;
-                lastTriggeredDirection = direction;
-                
-                // Calculate torque with velocity scaling
-                torqueOutput = calculateHapticTorque(direction, torqueStrength, velocityDegreesPerSecond, velocityCeiling);
-                
-                // 🎯 SMART DURATION CALCULATION - prevents haptic overlap!
-                // Using stored detentSpacingDeg_ instead of recalculating every loop
-                torqueOutputDuration = calculateOptimalHapticDuration(velocityDegreesPerSecond, detentSpacingDeg_);
-                
-                ESP_LOGI(TAG, "🎯 Haptic %d: dir=%d, vel=%.1f°/s, spacing=%.1f°, duration=%d cycles (%.1fms)", 
-                         currentHapticPoint, direction, velocityDegreesPerSecond, detentSpacingDeg_, 
-                         torqueOutputDuration, (float)torqueOutputDuration);
-            }
-
-        }
-
-        // 🎯 SMART HAPTIC TIMING IMPLEMENTED!
-        // The torque duration is now automatically calculated based on:
-        // - Velocity (faster rotation = shorter pulses)
-        // - Detent spacing (more detents = shorter pulses)
-        // - 50% dead space requirement (prevents overlap)
-        // 
-        // Future enhancements could include:
-        // - Torque shaping (CRISP, SMOOTH, HEAVY, LIGHT)
-        // - Torque curves (gradual ramping instead of instant on/off)
-        // - Detent type-specific timing profiles
-        
-        // 🚫 DIRECTION CHANGE PROTECTION MANAGEMENT
-        if (directionChangeProtectionCycles > 0) {
-            directionChangeProtectionCycles--;
-            if (directionChangeProtectionCycles == 0) {
-                ESP_LOGI(TAG, "✅ Direction change protection ended, haptics re-enabled");
-            }
-        }
-        
-        if (torqueOutput != 0) {
-            torqueOutputCount++;
-            // TODO: once I get this working maybe scale the amount of time the torque is applied according to velocity
-            if (torqueOutputCount > torqueOutputDuration) {
-                torqueOutputCount = 0;
-                torqueOutputDuration = 0;
-                torqueOutput = 0.0f;
-            }
-        }
-
+        LoopValues values = getLoopValues(motor_, sensor_);
+        float torqueOutput = getTorqueValueForLoopValues(values);
         motor_->move(torqueOutput);
+        
+        
+
+        // // 🎯 SMART HAPTIC CALCULATIONS - All in one place!
+        // auto calculateHapticTorque = [](HapticDirection direction, float torqueStrength, 
+        //     float velocityDegreesPerSecond, float velocityCeiling) -> float {
+        //     // Calculate base torque
+        //     float torque = (direction == CLOCKWISE) ? -torqueStrength : torqueStrength;
+
+        //     // Apply velocity scaling
+        //     float velocityScale = 1.0f - (velocityDegreesPerSecond / velocityCeiling);
+        //     torque *= velocityScale;
+
+        //     return torque;
+        // };
+        
+        // // 🎯 SMART HAPTIC DURATION CALCULATION
+        // // Calculate optimal haptic duration based on velocity and detent spacing
+        // // This prevents haptic pulses from overlapping at high detent densities
+        // auto calculateOptimalHapticDuration = [](float velocityDegreesPerSecond, float detentSpacingDeg) -> int {
+        //     // Calculate how long it takes to travel through the dead space
+        //     float deadSpaceDeg = detentSpacingDeg * 0.5f;  // 50% dead space for clear separation
+            
+        //     // Calculate time to travel through dead space (avoid division by zero)
+        //     float timeToTravelDeadSpace;
+        //     if (velocityDegreesPerSecond > 1.0f) {
+        //         timeToTravelDeadSpace = deadSpaceDeg / velocityDegreesPerSecond;
+        //     } else {
+        //         timeToTravelDeadSpace = 0.1f;  // Default 100ms for very slow movement
+        //     }
+            
+        //     // Convert to loop cycles (at 1kHz = 1ms per cycle)
+        //     int optimalCycles = (int)(timeToTravelDeadSpace * 1000.0f);
+            
+        //     // Ensure minimum and maximum bounds for good haptic feel
+        //     int minCycles = 5;   // Minimum 5ms haptic pulse (feels responsive)
+        //     int maxCycles = 50;  // Maximum 50ms haptic pulse (feels controlled)
+            
+        //     return std::max(minCycles, std::min(maxCycles, optimalCycles));
+        // };
+        
+        // // Get MECHANICAL angle directly from sensor (not electrical angle!)
+        // float sensorAngleRad = sensor_->getSensorAngle();  // ✅ This is the mechanical angle!
+        
+        // // Convert to degrees and normalize to [0, 360)
+        // float currentAngle = sensorAngleRad * 180.0f / M_PI;
+        // while (currentAngle < 0.0f) currentAngle += 360.0f;
+        // while (currentAngle >= 360.0f) currentAngle -= 360.0f;
+
+        // float vel = motor_->shaft_velocity;
+        // float velocityDegreesPerSecond = abs(vel * 180.0f / M_PI);
+
+        // static float actualAngle = 0.0f;
+        // static float torqueOutput = 0.0f;
+        // static int torqueOutputCount = 0;
+        // static int torqueOutputDuration = 0;
+        // static float maxVelocity = 1450.0f;
+        // static float velocityCeiling = 1500.0f;
+        // static float torqueStrength = 1.0f;
+        // static float angleTriggerThreshold = 0.5f;
+
+        // // 🚫 DIRECTION CHANGE PROTECTION - Prevents kickback when changing rotation direction
+        // static int directionChangeProtectionCycles = 0;
+        // static const int DIRECTION_CHANGE_PROTECTION_TIME = 100;  // 100 cycles = 100ms at 1kHz
+        // static HapticDirection lastDirection = STATIONARY;
+        // static HapticDirection direction = STATIONARY;
+        // // Compensate for angle jitter
+        // if (velocityDegreesPerSecond > 10.0f || abs(currentAngle - actualAngle) > 0.3f) {
+        //     // ESP_LOGI(TAG, "Angle changed: %.1f° -> %.1f°", actualAngle, current_angle);
+        //     actualAngle = currentAngle;
+            
+        //     // 🚫 DIRECTION CHANGE DETECTION AND PROTECTION
+        //     HapticDirection newDirection = STATIONARY;
+        //     if (vel > 0.0f) {
+        //         newDirection = CLOCKWISE;
+        //     } else if (vel < 0.0f) {
+        //         newDirection = COUNTER_CLOCKWISE;
+        //     }
+            
+        //     // Check if direction changed and activate protection
+        //     if (newDirection != lastDirection && lastDirection != STATIONARY) {
+        //         directionChangeProtectionCycles = DIRECTION_CHANGE_PROTECTION_TIME;
+        //         ESP_LOGI(TAG, "🔄 Direction changed from %d to %d, protection active for %d cycles", 
+        //                  lastDirection, newDirection, DIRECTION_CHANGE_PROTECTION_TIME);
+        //     }
+            
+        //     direction = newDirection;
+        //     lastDirection = newDirection;
+            
+        //     if (velocityDegreesPerSecond > maxVelocity) {
+        //         velocityDegreesPerSecond = maxVelocity;
+        //     }
+        // }
+
+        // if (hapticCfg_.enabled) {
+        //     static int lastHapticPoint = 0;
+        //     static HapticDirection lastTriggeredDirection = STATIONARY;
+            
+        //     int currentHapticPoint = (int)round(currentAngle / detentSpacingDeg_);
+        //     float currentHapticAngle = currentHapticPoint * detentSpacingDeg_;
+            
+        //     if (abs(currentHapticAngle - actualAngle) < angleTriggerThreshold && 
+        //         (lastHapticPoint != currentHapticPoint) &&
+        //         directionChangeProtectionCycles <= 0) {  // 🚫 Only allow haptics when protection is off
+        //         lastHapticPoint = currentHapticPoint;
+        //         lastTriggeredDirection = direction;
+                
+        //         // Calculate torque with velocity scaling
+        //         torqueOutput = calculateHapticTorque(direction, torqueStrength, velocityDegreesPerSecond, velocityCeiling);
+                
+        //         // 🎯 SMART DURATION CALCULATION - prevents haptic overlap!
+        //         // Using stored detentSpacingDeg_ instead of recalculating every loop
+        //         torqueOutputDuration = calculateOptimalHapticDuration(velocityDegreesPerSecond, detentSpacingDeg_);
+                
+        //         ESP_LOGI(TAG, "🎯 Haptic %d: dir=%d, vel=%.1f°/s, spacing=%.1f°, duration=%d cycles (%.1fms)", 
+        //                  currentHapticPoint, direction, velocityDegreesPerSecond, detentSpacingDeg_, 
+        //                  torqueOutputDuration, (float)torqueOutputDuration);
+        //     }
+
+        // }
+
+        // // 🎯 SMART HAPTIC TIMING IMPLEMENTED!
+        // // The torque duration is now automatically calculated based on:
+        // // - Velocity (faster rotation = shorter pulses)
+        // // - Detent spacing (more detents = shorter pulses)
+        // // - 50% dead space requirement (prevents overlap)
+        // // 
+        // // Future enhancements could include:
+        // // - Torque shaping (CRISP, SMOOTH, HEAVY, LIGHT)
+        // // - Torque curves (gradual ramping instead of instant on/off)
+        // // - Detent type-specific timing profiles
+        
+        // // 🚫 DIRECTION CHANGE PROTECTION MANAGEMENT
+        // if (directionChangeProtectionCycles > 0) {
+        //     directionChangeProtectionCycles--;
+        //     if (directionChangeProtectionCycles == 0) {
+        //         ESP_LOGI(TAG, "✅ Direction change protection ended, haptics re-enabled");
+        //     }
+        // }
+        
+        // if (torqueOutput != 0) {
+        //     torqueOutputCount++;
+        //     // TODO: once I get this working maybe scale the amount of time the torque is applied according to velocity
+        //     if (torqueOutputCount > torqueOutputDuration) {
+        //         torqueOutputCount = 0;
+        //         torqueOutputDuration = 0;
+        //         torqueOutput = 0.0f;
+        //     }
+        // }
+
+        // motor_->move(torqueOutput);
         // Wait for next cycle
         vTaskDelayUntil(&lastWakeTime, frequency);
     }
@@ -464,6 +576,10 @@ void SimpleFOCMotorService::task() {
 }
 
 // ---- Real-time haptic configuration methods ----
+
+float SimpleFOCMotorService::radToDeg(float rad) {
+    return rad * 180.0f / M_PI;
+}
 
 void SimpleFOCMotorService::setHapticConfig(const HapticConfig& haptic_cfg) {
     hapticCfg_ = haptic_cfg;
