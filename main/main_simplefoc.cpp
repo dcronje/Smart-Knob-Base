@@ -54,7 +54,16 @@ void motor_service_task(void* arg) {
     
     ESP_LOGI(TAG, "Motor service started successfully");
 
-    motor_service->setDetentCount(90);    // 30° spacing - coarse for testing strong haptics
+    // motor_service->setDetentCount(90);    // 30° spacing - coarse for testing strong haptics
+    // motor_service->setOffsetAngle(0.0f);
+    Haptics haptics = {
+        .angle = 180.0f,
+        .detentCount = 45,
+        .strength = 1.5f,
+        .firstEndStop = 90.0f,
+        .secondEndStop = 270.0f,
+    };
+    motor_service->setHaptics(haptics);
     // Note: setDetentCount() now auto-configures strength and window for stability
     
     // Keep task alive

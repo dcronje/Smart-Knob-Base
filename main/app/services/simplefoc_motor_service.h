@@ -16,10 +16,26 @@ enum HapticDirection {
     STATIONARY,
 };
 
+enum EndStopType {
+    NONE,           // No end stops - unlimited rotation
+    LOCAL,         // Double end stops within single revolution (0-360°)
+    GLOBAL,  // Double end stops spanning multiple revolutions (>360°)
+};
+
 struct LoopValues {
-    float angle;
+    float angle;                    // Wrapped angle [0, 360)
+    float globalAngle;              // Global angle (can exceed 360°)
     float velocity;
     HapticDirection direction;
+};
+
+struct Haptics {
+    float angle;
+    std::optional<int> detentCount;
+    std::optional<float> strength;
+    std::optional<float> firstEndStop; 
+    std::optional<float> secondEndStop;
+    std::optional<int> globalAngleRevolutionsOffset;  // Multi-revolution offset
 };
 
 class SimpleFOCMotorService {
@@ -34,15 +50,6 @@ public:
         float voltage_limit = 5.0f;  // motor voltage limit
         float max_torque  = 5.0f;    // maximum torque output
     };
-
-    // Real-time haptic configuration
-    struct HapticConfig {
-        int   detent_count = 24;     // number of detents per rotation (default: 24)
-        float strength     = 0.8f;   // haptic strength (0.0 to 2.0)
-        float window_size = 6.0f;    // detent activation window in degrees
-        bool  enabled     = true;    // enable/disable haptics
-    };
-
     // Construct with config
     SimpleFOCMotorService(const Config& cfg)
     : cfg_(cfg) {}
@@ -60,36 +67,31 @@ public:
     // Start the motor service
     esp_err_t start(UBaseType_t task_prio = 8, BaseType_t core = 0);
     void      stop();
-
-    // Set torque for haptic feedback
-    void setTorque(float torque);
     
     // Get current motor state
     float getVelocity() const;
     float getAngle() const;
 
-    // ---- Real-time haptic configuration ----
-    void setHapticConfig(const HapticConfig& haptic_cfg);
-    void setDetentCount(int detent_count);      // Change number of detents on the fly
-    void setHapticStrength(float strength);     // Change haptic strength on the fly
-    void setHapticWindow(float window_size);    // Change activation window on the fly
+    bool setHaptics(Haptics haptics);
+
+    void setDetentCount(int detentCount);      // Change number of detents on the fly
     void enableHaptics(bool enabled);           // Enable/disable haptics on the fly
-    HapticConfig getHapticConfig() const;      // Get current haptic config
+
+    float getRawAngle() const;                  // Get raw sensor angle (without offset)
+
+    // ---- Angle offset system ----
+    void setOffsetAngle(float angle);           // Set virtual origin offset
+    float getOffsetAngle() const;               // Get current offset angle
+    
+    // ---- Global angle system (multi-rotation) ----
+    void setGlobalAngle(float angle);           // Set global angle (can exceed 360°)
+    float getGlobalAngle() const;               // Get current global angle
+    void resetGlobalAngle();                    // Reset global angle to 0
 
 private:
 
     static void task_trampoline(void* arg) { reinterpret_cast<SimpleFOCMotorService*>(arg)->task(); }
     void task();
-
-    // helpers
-    static inline float deg2rad(float d) { return d * 3.14159265358979323846f / 180.0f; }
-    static inline float rad2deg(float r) { return r * 180.0f / 3.14159265358979323846f; }
-    static inline float wrap_pi(float x) {
-        const float PI_CONST = 3.14159265358979323846f;
-        while (x <= -PI_CONST) x += 2.f*PI_CONST;
-        while (x >   PI_CONST) x -= 2.f*PI_CONST;
-        return x;
-    }
     
     void spawn_task(UBaseType_t prio, BaseType_t core);
 
@@ -100,18 +102,37 @@ private:
     BLDCDriver6PWM*  driver_{nullptr};
     BLDCMotor*       motor_{nullptr};
     MT6701*          sensor_{nullptr};
-    
-    // Haptic control
-    float current_torque_{0.0f};
-    HapticConfig hapticCfg_{};  // Real-time haptic configuration
 
     // state
     TaskHandle_t     th_{nullptr};
     bool             running_{false};
     bool             initialized_{false};
 
+    // Haptics
+    int detentCount_{0};
+    float firstEndStopAngle_{0.0f};
+    float secondEndStopAngle_{0.0f};
+    float strength_{1.5f};
+
+    // Calculated
+    float detentSpacingDeg_{1.0f};
+    float detentStartOffsetAngle_{0.0f};  // Starting angle for detent calculations
+
+    // globals
+    float offsetAngle_{0.0f};                   // Virtual origin offset in degrees
+    int revolutionsOffset_{0};   
+    EndStopType endStopType_{NONE};                // Multi-revolution offset
+    
+    // Global angle tracking (multi-rotation)
+    float globalAngle_{0.0f};                   // Global angle (can exceed 360°)
+    float lastWrappedAngle_{0.0f};              // Last wrapped angle for delta calculation
+    bool globalAngleInitialized_{false};         // Track if global angle has been initialized
+
+
     float radToDeg(float rad);
     LoopValues getLoopValues(BLDCMotor* motor, MT6701* sensor);
     float getTorqueValueForLoopValues(LoopValues values);
-    float detentSpacingDeg_{1.0f};
+    float getEndStopTorqueValue(LoopValues values);
+    bool isOutOfBounds(LoopValues values);
+    
 };

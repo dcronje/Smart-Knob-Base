@@ -17,28 +17,6 @@ static const uint32_t HARDCODED_POLE_PAIRS = 7;
 
 static const char* TAG = "SimpleFOCMotor";
 
-// Smooth haptic detent calculation  
-float calculateDetentTorque(float angle_deg, float detent_spacing, float strength, float window_size = 6.0f) {
-    // Calculate detent position (dynamic detents per rotation)
-    float detent_angle = std::fmod(angle_deg, detent_spacing);
-    if (detent_angle < 0) detent_angle += detent_spacing;
-    
-    // Create smooth detent feel
-    float detent_center = detent_spacing / 2.0f;
-    float distance_from_center = std::abs(detent_angle - detent_center);
-    
-    // Apply torque to pull towards detent center with smooth window
-    float torque = 0.0f;
-    if (distance_from_center < window_size) { // Dynamic window size
-        float normalized_distance = distance_from_center / window_size;
-        // Use cubic falloff for smoother transitions
-        float falloff = (1.0f - normalized_distance) * (1.0f - normalized_distance) * (1.0f - normalized_distance);
-        torque = strength * falloff * (detent_angle > detent_center ? 1.0f : -1.0f);
-    }
-    
-    return torque;
-}
-
 esp_err_t SimpleFOCMotorService::initialize() {
     if (initialized_) {
         ESP_LOGW(TAG, "Already initialized");
@@ -240,11 +218,6 @@ void SimpleFOCMotorService::stop() {
     running_ = false;
 }
 
-// This does not seem to be used anywhere?
-void SimpleFOCMotorService::setTorque(float torque) {
-    current_torque_ = std::clamp(torque, -cfg_.max_torque, cfg_.max_torque);
-}
-
 float SimpleFOCMotorService::getVelocity() const {
     return motor_ ? motor_->shaft_velocity : 0.0f;
 }
@@ -281,8 +254,10 @@ void SimpleFOCMotorService::spawn_task(UBaseType_t prio, BaseType_t core) {
 LoopValues SimpleFOCMotorService::getLoopValues(BLDCMotor* motor, MT6701* sensor) {
     float sensorAngleRad = sensor->getSensorAngle();  // ✅ This is the mechanical angle!
         
-    // Convert to degrees and normalize to [0, 360)
-    float currentAngle = this->radToDeg(sensorAngleRad);
+    // Convert to degrees and apply offset immediately
+    float currentAngle = this->radToDeg(sensorAngleRad) + offsetAngle_;
+    
+    // Normalize to [0, 360) - only once!
     while (currentAngle < 0.0f) currentAngle += 360.0f;
     while (currentAngle >= 360.0f) currentAngle -= 360.0f;
 
@@ -292,7 +267,7 @@ LoopValues SimpleFOCMotorService::getLoopValues(BLDCMotor* motor, MT6701* sensor
     static float actualAngle = 0.0f;
     static HapticDirection actualDirection = STATIONARY;
 
-    // Compensate for angle jitter
+    // Compensate for angle jitter (now using the offset-adjusted angle)
     if (velocityDegreesPerSecond > 10.0f || abs(currentAngle - actualAngle) > 0.3f) {
         // ESP_LOGI(TAG, "Angle changed: %.1f° -> %.1f°", actualAngle, current_angle);
         actualAngle = currentAngle;
@@ -305,22 +280,88 @@ LoopValues SimpleFOCMotorService::getLoopValues(BLDCMotor* motor, MT6701* sensor
         }
     }
 
+    // Calculate global angle (multi-rotation tracking)
+    if (!globalAngleInitialized_) {
+        // First time: initialize global angle
+        globalAngle_ = actualAngle;
+        lastWrappedAngle_ = actualAngle;
+        globalAngleInitialized_ = true;
+    } else {
+        // Detect rotation across 0°/360° boundary
+        float angleDelta = actualAngle - lastWrappedAngle_;
+        
+        // Handle wraparound cases
+        if (angleDelta > 180.0f) {
+            // Crossed 0° going counter-clockwise (e.g., 350° → 10°)
+            angleDelta -= 360.0f;
+        } else if (angleDelta < -180.0f) {
+            // Crossed 0° going clockwise (e.g., 10° → 350°)
+            angleDelta += 360.0f;
+        }
+        
+        // Update global angle
+        globalAngle_ += angleDelta;
+        lastWrappedAngle_ = actualAngle;
+    }
+
     LoopValues result;
-    result.angle = actualAngle;
+    result.angle = actualAngle;  // Already offset-adjusted and normalized
+    result.globalAngle = globalAngle_;  // Global angle (can exceed 360°)
     result.direction = actualDirection;
     result.velocity = velocityDegreesPerSecond;
+    
+    // Debug logging (comment out in production)
+    // ESP_LOGI(TAG, "Wrapped: %.1f°, Global: %.1f°, Delta: %.1f°", 
+    //          actualAngle, globalAngle_, actualAngle - lastWrappedAngle_);
+    
     return result;
+}
+
+float SimpleFOCMotorService::getEndStopTorqueValue(LoopValues values) {
+    float currentAngle = values.angle;
+    float globalAngle = values.globalAngle;
+    float velocity = values.velocity;
+    float direction = values.direction;
+
+    float maxTorque = 5.0f;
+    float maxTorqueAngle = 20.0f;
+    float torque = 0.0f;
+
+    // The currentAngle is already offset-adjusted in the new coordinate system
+    // The end stop angles are absolute values in this same coordinate system
+    // So we can directly compare them
+    
+    if (currentAngle < firstEndStopAngle_) {
+        float angleToFirstEndStop = firstEndStopAngle_ - currentAngle;
+        torque = maxTorque * (angleToFirstEndStop / maxTorqueAngle);
+        ESP_LOGI(TAG, "Below first end stop: angle=%.1f°, endStop=%.1f°, torque=%.2f", 
+                 currentAngle, firstEndStopAngle_, torque);
+    } else if (currentAngle > secondEndStopAngle_) {
+        float angleToSecondEndStop = currentAngle - secondEndStopAngle_;
+        torque = -maxTorque * (angleToSecondEndStop / maxTorqueAngle);  // Negative torque opposes movement
+        ESP_LOGI(TAG, "Above second end stop: angle=%.1f°, endStop=%.1f°, torque=%.2f", 
+                 currentAngle, secondEndStopAngle_, torque);
+    }
+    
+    return torque;
 }
 
 float SimpleFOCMotorService::getTorqueValueForLoopValues(LoopValues values) {
     // Calculate detent positions based on rotation direction
+
+    if (!detentCount_) {
+        return 0.0f;
+    }
+
     float detentSpacing = detentSpacingDeg_;
     float currentAngle = values.angle;
     float velocity = values.velocity;
     
-    // Find the closest detent
-    int closestDetent = (int)std::round(currentAngle / detentSpacing);
-    float detentCenter = closestDetent * detentSpacing;
+    // Find the closest detent using the pre-calculated start offset
+    // detentStartOffsetAngle_ is always set (0.0f when no end stops)
+    float relativeAngle = currentAngle - detentStartOffsetAngle_;
+    int closestDetent = (int)std::round(relativeAngle / detentSpacing);
+    float detentCenter = detentStartOffsetAngle_ + (closestDetent * detentSpacing);
     
     // Calculate distance from detent center
     float distanceFromCenter = currentAngle - detentCenter;
@@ -344,7 +385,7 @@ float SimpleFOCMotorService::getTorqueValueForLoopValues(LoopValues values) {
     // Ensure minimum window size for very small detent spacings
     windowSize = std::max(windowSize, minWindowSize);
     
-    float peakTorque = 1.0f;
+    float peakTorque = strength_;
     
     // If we're outside the detent window, no torque
     if (abs(distanceFromCenter) > windowSize) {
@@ -391,7 +432,35 @@ float SimpleFOCMotorService::getTorqueValueForLoopValues(LoopValues values) {
     // ESP_LOGI(TAG, "Angle: %.1f°, Detent: %.1f°, Dist: %.2f, Vel: %.1f°/s, Torque: %.3f, Window: %.2f", 
     //          currentAngle, detentCenter, distanceFromCenter, velocity, torque, windowSize);
     
+    // Additional debug for offset-based detents
+    // ESP_LOGI(TAG, "Detent calc: angle=%.1f°, offset=%.1f°, relative=%.1f°, center=%.1f°", 
+    //          currentAngle, detentStartOffsetAngle_, relativeAngle, detentCenter);
+    
     return torque;
+}
+
+bool SimpleFOCMotorService::isOutOfBounds(LoopValues values) {
+    // No end stops configured = never out of bounds
+    if (endStopType_ == NONE) {
+        return false;
+    }
+    
+    float currentAngle = values.angle;
+    float globalAngle = values.globalAngle;
+    
+    // Use appropriate angle based on end stop type
+    float checkAngle = (endStopType_ == GLOBAL) ? globalAngle : currentAngle;
+    
+    // Check if we're outside the end stop range in the new coordinate system
+    bool belowLowerBound = checkAngle < firstEndStopAngle_;
+    bool aboveUpperBound = checkAngle > secondEndStopAngle_;
+    
+    if (belowLowerBound || aboveUpperBound) {
+        ESP_LOGI(TAG, "Out of bounds: angle=%.1f°, range=[%.1f°, %.1f°]", 
+                 checkAngle, firstEndStopAngle_, secondEndStopAngle_);
+    }
+    
+    return belowLowerBound || aboveUpperBound;
 }
 
 void SimpleFOCMotorService::task() {
@@ -409,166 +478,15 @@ void SimpleFOCMotorService::task() {
     while (running_) {
         // Run FOC loop
         motor_->loopFOC();
-
-        // New approach:
-        // 1. Calculate the torque based on the velocity and detent spacing but apply it directly as opposed to 
-        //      setting a timeline
-
         LoopValues values = getLoopValues(motor_, sensor_);
-        float torqueOutput = getTorqueValueForLoopValues(values);
-        motor_->move(torqueOutput);
+        if (isOutOfBounds(values)) {
+            float torque = getEndStopTorqueValue(values);
+            motor_->move(torque);
+        } else {
+            float torqueOutput = getTorqueValueForLoopValues(values);
+            motor_->move(torqueOutput);
+        }
         
-        
-
-        // // 🎯 SMART HAPTIC CALCULATIONS - All in one place!
-        // auto calculateHapticTorque = [](HapticDirection direction, float torqueStrength, 
-        //     float velocityDegreesPerSecond, float velocityCeiling) -> float {
-        //     // Calculate base torque
-        //     float torque = (direction == CLOCKWISE) ? -torqueStrength : torqueStrength;
-
-        //     // Apply velocity scaling
-        //     float velocityScale = 1.0f - (velocityDegreesPerSecond / velocityCeiling);
-        //     torque *= velocityScale;
-
-        //     return torque;
-        // };
-        
-        // // 🎯 SMART HAPTIC DURATION CALCULATION
-        // // Calculate optimal haptic duration based on velocity and detent spacing
-        // // This prevents haptic pulses from overlapping at high detent densities
-        // auto calculateOptimalHapticDuration = [](float velocityDegreesPerSecond, float detentSpacingDeg) -> int {
-        //     // Calculate how long it takes to travel through the dead space
-        //     float deadSpaceDeg = detentSpacingDeg * 0.5f;  // 50% dead space for clear separation
-            
-        //     // Calculate time to travel through dead space (avoid division by zero)
-        //     float timeToTravelDeadSpace;
-        //     if (velocityDegreesPerSecond > 1.0f) {
-        //         timeToTravelDeadSpace = deadSpaceDeg / velocityDegreesPerSecond;
-        //     } else {
-        //         timeToTravelDeadSpace = 0.1f;  // Default 100ms for very slow movement
-        //     }
-            
-        //     // Convert to loop cycles (at 1kHz = 1ms per cycle)
-        //     int optimalCycles = (int)(timeToTravelDeadSpace * 1000.0f);
-            
-        //     // Ensure minimum and maximum bounds for good haptic feel
-        //     int minCycles = 5;   // Minimum 5ms haptic pulse (feels responsive)
-        //     int maxCycles = 50;  // Maximum 50ms haptic pulse (feels controlled)
-            
-        //     return std::max(minCycles, std::min(maxCycles, optimalCycles));
-        // };
-        
-        // // Get MECHANICAL angle directly from sensor (not electrical angle!)
-        // float sensorAngleRad = sensor_->getSensorAngle();  // ✅ This is the mechanical angle!
-        
-        // // Convert to degrees and normalize to [0, 360)
-        // float currentAngle = sensorAngleRad * 180.0f / M_PI;
-        // while (currentAngle < 0.0f) currentAngle += 360.0f;
-        // while (currentAngle >= 360.0f) currentAngle -= 360.0f;
-
-        // float vel = motor_->shaft_velocity;
-        // float velocityDegreesPerSecond = abs(vel * 180.0f / M_PI);
-
-        // static float actualAngle = 0.0f;
-        // static float torqueOutput = 0.0f;
-        // static int torqueOutputCount = 0;
-        // static int torqueOutputDuration = 0;
-        // static float maxVelocity = 1450.0f;
-        // static float velocityCeiling = 1500.0f;
-        // static float torqueStrength = 1.0f;
-        // static float angleTriggerThreshold = 0.5f;
-
-        // // 🚫 DIRECTION CHANGE PROTECTION - Prevents kickback when changing rotation direction
-        // static int directionChangeProtectionCycles = 0;
-        // static const int DIRECTION_CHANGE_PROTECTION_TIME = 100;  // 100 cycles = 100ms at 1kHz
-        // static HapticDirection lastDirection = STATIONARY;
-        // static HapticDirection direction = STATIONARY;
-        // // Compensate for angle jitter
-        // if (velocityDegreesPerSecond > 10.0f || abs(currentAngle - actualAngle) > 0.3f) {
-        //     // ESP_LOGI(TAG, "Angle changed: %.1f° -> %.1f°", actualAngle, current_angle);
-        //     actualAngle = currentAngle;
-            
-        //     // 🚫 DIRECTION CHANGE DETECTION AND PROTECTION
-        //     HapticDirection newDirection = STATIONARY;
-        //     if (vel > 0.0f) {
-        //         newDirection = CLOCKWISE;
-        //     } else if (vel < 0.0f) {
-        //         newDirection = COUNTER_CLOCKWISE;
-        //     }
-            
-        //     // Check if direction changed and activate protection
-        //     if (newDirection != lastDirection && lastDirection != STATIONARY) {
-        //         directionChangeProtectionCycles = DIRECTION_CHANGE_PROTECTION_TIME;
-        //         ESP_LOGI(TAG, "🔄 Direction changed from %d to %d, protection active for %d cycles", 
-        //                  lastDirection, newDirection, DIRECTION_CHANGE_PROTECTION_TIME);
-        //     }
-            
-        //     direction = newDirection;
-        //     lastDirection = newDirection;
-            
-        //     if (velocityDegreesPerSecond > maxVelocity) {
-        //         velocityDegreesPerSecond = maxVelocity;
-        //     }
-        // }
-
-        // if (hapticCfg_.enabled) {
-        //     static int lastHapticPoint = 0;
-        //     static HapticDirection lastTriggeredDirection = STATIONARY;
-            
-        //     int currentHapticPoint = (int)round(currentAngle / detentSpacingDeg_);
-        //     float currentHapticAngle = currentHapticPoint * detentSpacingDeg_;
-            
-        //     if (abs(currentHapticAngle - actualAngle) < angleTriggerThreshold && 
-        //         (lastHapticPoint != currentHapticPoint) &&
-        //         directionChangeProtectionCycles <= 0) {  // 🚫 Only allow haptics when protection is off
-        //         lastHapticPoint = currentHapticPoint;
-        //         lastTriggeredDirection = direction;
-                
-        //         // Calculate torque with velocity scaling
-        //         torqueOutput = calculateHapticTorque(direction, torqueStrength, velocityDegreesPerSecond, velocityCeiling);
-                
-        //         // 🎯 SMART DURATION CALCULATION - prevents haptic overlap!
-        //         // Using stored detentSpacingDeg_ instead of recalculating every loop
-        //         torqueOutputDuration = calculateOptimalHapticDuration(velocityDegreesPerSecond, detentSpacingDeg_);
-                
-        //         ESP_LOGI(TAG, "🎯 Haptic %d: dir=%d, vel=%.1f°/s, spacing=%.1f°, duration=%d cycles (%.1fms)", 
-        //                  currentHapticPoint, direction, velocityDegreesPerSecond, detentSpacingDeg_, 
-        //                  torqueOutputDuration, (float)torqueOutputDuration);
-        //     }
-
-        // }
-
-        // // 🎯 SMART HAPTIC TIMING IMPLEMENTED!
-        // // The torque duration is now automatically calculated based on:
-        // // - Velocity (faster rotation = shorter pulses)
-        // // - Detent spacing (more detents = shorter pulses)
-        // // - 50% dead space requirement (prevents overlap)
-        // // 
-        // // Future enhancements could include:
-        // // - Torque shaping (CRISP, SMOOTH, HEAVY, LIGHT)
-        // // - Torque curves (gradual ramping instead of instant on/off)
-        // // - Detent type-specific timing profiles
-        
-        // // 🚫 DIRECTION CHANGE PROTECTION MANAGEMENT
-        // if (directionChangeProtectionCycles > 0) {
-        //     directionChangeProtectionCycles--;
-        //     if (directionChangeProtectionCycles == 0) {
-        //         ESP_LOGI(TAG, "✅ Direction change protection ended, haptics re-enabled");
-        //     }
-        // }
-        
-        // if (torqueOutput != 0) {
-        //     torqueOutputCount++;
-        //     // TODO: once I get this working maybe scale the amount of time the torque is applied according to velocity
-        //     if (torqueOutputCount > torqueOutputDuration) {
-        //         torqueOutputCount = 0;
-        //         torqueOutputDuration = 0;
-        //         torqueOutput = 0.0f;
-        //     }
-        // }
-
-        // motor_->move(torqueOutput);
-        // Wait for next cycle
         vTaskDelayUntil(&lastWakeTime, frequency);
     }
     
@@ -581,46 +499,280 @@ float SimpleFOCMotorService::radToDeg(float rad) {
     return rad * 180.0f / M_PI;
 }
 
-void SimpleFOCMotorService::setHapticConfig(const HapticConfig& haptic_cfg) {
-    hapticCfg_ = haptic_cfg;
-    ESP_LOGI(TAG, "Haptic config updated: %d detents, strength=%.2f, window=%.1f°, enabled=%s", 
-             hapticCfg_.detent_count, hapticCfg_.strength, hapticCfg_.window_size, 
-             hapticCfg_.enabled ? "true" : "false");
-}
-
-void SimpleFOCMotorService::setDetentCount(int detent_count) {
-    if (detent_count > 0 && detent_count <= 360) {
-        hapticCfg_.detent_count = detent_count;
-        detentSpacingDeg_ = 360.0f / detent_count;
-        ESP_LOGI(TAG, "Detent count changed to %d", detent_count);
-    } else {
-        ESP_LOGW(TAG, "Invalid detent count: %d (must be 1-360)", detent_count);
+bool SimpleFOCMotorService::setHaptics(Haptics haptics) {
+    // ===== VALIDATION PHASE =====
+    // Validate all inputs before setting any values
+    
+    // Validate angle (must be 0-360)
+    if (haptics.angle < 0.0f || haptics.angle >= 360.0f) {
+        ESP_LOGE(TAG, "Invalid angle: %.1f° (must be 0-360)", haptics.angle);
+        return false;
     }
-}
 
-void SimpleFOCMotorService::setHapticStrength(float strength) {
-    if (strength >= 0.0f && strength <= 2.0f) {
-        hapticCfg_.strength = strength;
-        ESP_LOGI(TAG, "Haptic strength changed to %.2f", strength);
-    } else {
-        ESP_LOGW(TAG, "Invalid haptic strength: %.2f (must be 0.0-2.0)", strength);
+    if (haptics.firstEndStop.has_value() && !haptics.secondEndStop.has_value()) {
+        ESP_LOGE(TAG, "First end stop provided without second end stop");
+        return false;
     }
+
+    if (!haptics.firstEndStop.has_value() && haptics.secondEndStop.has_value()) {
+        ESP_LOGE(TAG, "Second end stop provided without first end stop");
+        return false;
+    }
+    
+    // Validate first end stop if provided
+    bool hasEndStops = false;
+    float firstEndStopAngle = 0.0f;
+    float secondEndStopAngle = 0.0f;
+    if (haptics.firstEndStop.has_value() && haptics.secondEndStop.has_value()) {
+        float firstAngle = haptics.firstEndStop.value();
+        if (firstAngle < 0.0f || firstAngle >= 360.0f) {
+            ESP_LOGE(TAG, "Invalid first end stop angle: %.1f° (must be 0-360)", firstAngle);
+            return false;
+        }
+        firstEndStopAngle = firstAngle;
+
+        float secondAngle = haptics.secondEndStop.value();
+        if (secondAngle < 0.0f || secondAngle >= 360.0f) {
+            ESP_LOGE(TAG, "Invalid second end stop angle: %.1f° (must be 0-360)", secondAngle);
+            return false;
+        }
+        
+        if (secondAngle <= firstEndStopAngle) {
+            ESP_LOGE(TAG, "Second end stop (%.1f°) must be greater than first end stop (%.1f°)", 
+                secondAngle, firstEndStopAngle);
+            return false;
+        }
+        secondEndStopAngle = secondAngle;
+        hasEndStops = true;
+    }
+    
+    // Validate revolutions offset if provided
+    bool hasRevolutionsOffset = false;
+    int revolutionsOffset = 0;
+    if (haptics.globalAngleRevolutionsOffset.has_value()) {
+        int offset = haptics.globalAngleRevolutionsOffset.value();
+        if (offset < 0) {
+            ESP_LOGE(TAG, "Invalid revolutions offset: %d (must be >= 0)", offset);
+            return false;
+        }
+        
+        // Calculate the target global angle
+        float targetGlobalAngle = (offset * 360.0f) + haptics.angle;
+        if (hasEndStops) {
+            if (targetGlobalAngle < firstEndStopAngle) {
+                ESP_LOGE(TAG, "Revolutions offset %d with angle %.1f° results in global angle %.1f°, which is below first end stop %.1f°", 
+                         offset, haptics.angle, targetGlobalAngle, firstEndStopAngle);
+                return false;
+            }
+        }
+
+        if (hasEndStops) {
+            if (targetGlobalAngle > secondEndStopAngle) {
+                ESP_LOGE(TAG, "Revolutions offset %d with angle %.1f° results in global angle %.1f°, which is above second end stop %.1f°", 
+                         offset, haptics.angle, targetGlobalAngle, secondEndStopAngle);
+                return false;
+            }
+        }
+        
+        hasRevolutionsOffset = true;
+        revolutionsOffset = offset;
+    }
+    
+    // Validate detent count if provided
+    bool hasDetentCount = false;
+    int detentCount = 0;
+    float detentSpacing = 0.0f;
+    if (haptics.detentCount.has_value()) {
+        int count = haptics.detentCount.value();
+        if (count <= 0 || count > 360) {
+            ESP_LOGE(TAG, "Invalid detent count: %d (must be 1-360)", count);
+            return false;
+        }
+        
+        // Calculate max possible detents based on end stops
+        float maxAngleRange = hasEndStops ? 
+            (secondEndStopAngle - firstEndStopAngle) : 360.0f;
+        
+        if (count > maxAngleRange) {
+            ESP_LOGE(TAG, "Detent count %d exceeds available angle range %.1f°", 
+                     count, maxAngleRange);
+            return false;
+        }
+        
+        hasDetentCount = true;
+        detentCount = count;
+        detentSpacing = maxAngleRange / count;
+    }
+    
+    // Validate strength if provided
+    bool hasStrength = false;
+    float strength = 1.5f;  // Default value
+    if (haptics.strength.has_value()) {
+        float str = haptics.strength.value();
+        if (str <= 0.0f || str > 2.0f) {
+            ESP_LOGE(TAG, "Invalid strength: %.2f (must be 0.0-2.0)", str);
+            return false;
+        }
+        hasStrength = true;
+        strength = str;
+    }
+    
+    // ===== APPLICATION PHASE =====
+    // All validation passed, now apply the values
+    
+    ESP_LOGI(TAG, "Applying haptic configuration:");
+    ESP_LOGI(TAG, "  Angle: %.1f°", haptics.angle);
+    ESP_LOGI(TAG, "  Revolutions offset: %s", hasRevolutionsOffset ? 
+              std::to_string(revolutionsOffset).c_str() : "0");
+    ESP_LOGI(TAG, "  First end stop: %s", hasEndStops ? 
+              std::to_string(firstEndStopAngle).c_str() : "none");
+    ESP_LOGI(TAG, "  Second end stop: %s", hasEndStops ? 
+              std::to_string(secondEndStopAngle).c_str() : "none");
+    ESP_LOGI(TAG, "  Detent count: %s", hasDetentCount ? 
+              std::to_string(detentCount).c_str() : "none");
+    ESP_LOGI(TAG, "  Strength: %.2f", strength);
+    
+    // Calculate and set the offset angle based on current sensor position and desired starting angle
+    // We want the current sensor position to become the starting angle in our new coordinate system
+    float currentSensorAngle = getRawAngle();
+    float desiredStartingAngle = haptics.angle;
+    
+    // Calculate offset: offset = desiredStartingAngle - currentSensorAngle
+    // This makes currentSensorAngle + offset = desiredStartingAngle
+    float calculatedOffset = desiredStartingAngle - currentSensorAngle;
+    
+    // Normalize offset to [0, 360)
+    while (calculatedOffset < 0.0f) calculatedOffset += 360.0f;
+    while (calculatedOffset >= 360.0f) calculatedOffset -= 360.0f;
+    
+    setOffsetAngle(calculatedOffset);
+    
+    ESP_LOGI(TAG, "Sensor at %.1f°, desired start at %.1f°, calculated offset: %.1f°", 
+             currentSensorAngle, desiredStartingAngle, calculatedOffset);
+    
+    // Set revolutions offset and calculate initial global angle
+    revolutionsOffset_ = revolutionsOffset;
+    if (hasRevolutionsOffset) {
+        // Calculate the target global angle: (revolutions * 360) + angle
+        float targetGlobalAngle = (revolutionsOffset * 360.0f) + haptics.angle;
+        setGlobalAngle(targetGlobalAngle);
+        ESP_LOGI(TAG, "Set initial global angle to %.1f° (revolutions: %d, angle: %.1f°)", 
+                 targetGlobalAngle, revolutionsOffset, haptics.angle);
+    }
+    
+    // Determine end stop type for efficient loop processing
+    if (hasEndStops) {
+        // Store end stop angles as absolute values in the new coordinate system
+        // These are the target angles where end stops should trigger
+        firstEndStopAngle_ = firstEndStopAngle;
+        secondEndStopAngle_ = secondEndStopAngle;
+        
+        ESP_LOGI(TAG, "End stop angles (absolute in new coordinate system): %.1f° to %.1f°", 
+                 firstEndStopAngle, secondEndStopAngle);
+        
+        // Check if end stops span multiple revolutions
+        float endStopRange = secondEndStopAngle - firstEndStopAngle;
+        if (endStopRange > 360.0f) {
+            endStopType_ = GLOBAL;  // Multi-revolution end stops
+            ESP_LOGI(TAG, "End stop type: GLOBAL (range: %.1f° to %.1f°, span: %.1f°)", 
+                     firstEndStopAngle, secondEndStopAngle, endStopRange);
+        } else {
+            endStopType_ = LOCAL;  // Single-revolution end stops
+            ESP_LOGI(TAG, "End stop type: LOCAL (range: %.1f° to %.1f°, span: %.1f°)", 
+                     firstEndStopAngle, secondEndStopAngle, endStopRange);
+        }
+    } else {
+        endStopType_ = NONE;  // No end stops configured
+        ESP_LOGI(TAG, "End stop type: NONE (no end stops)");
+    }
+    
+    // Set detent configuration
+    if (hasDetentCount) {
+        detentCount_ = detentCount;
+        detentSpacingDeg_ = detentSpacing;
+        
+        // Calculate detent start offset angle for efficient loop processing
+        // Always set this value - it will be 0.0f when no end stops are configured
+        if (hasEndStops) {
+            // With end stops: detents start at first end stop
+            detentStartOffsetAngle_ = firstEndStopAngle;
+            ESP_LOGI(TAG, "Detent start offset: %.1f° (first end stop)", detentStartOffsetAngle_);
+        } else {
+            // No end stops or single end stop: detents start at 0°
+            detentStartOffsetAngle_ = 0.0f;
+            ESP_LOGI(TAG, "Detent start offset: 0.0° (full circle)");
+        }
+    }
+    
+    // Set strength
+    strength_ = strength;
+    
+    ESP_LOGI(TAG, "Haptic configuration applied successfully");
+    return true;
 }
 
-void SimpleFOCMotorService::setHapticWindow(float window_size) {
-    if (window_size > 0.0f && window_size <= 30.0f) {
-        hapticCfg_.window_size = window_size;
-        ESP_LOGI(TAG, "Haptic window size changed to %.1f°", window_size);
+void SimpleFOCMotorService::setDetentCount(int detentCount) {
+    if (detentCount > 0 && detentCount <= 360) {
+        detentCount_ = detentCount;
+        detentSpacingDeg_ = 360.0f / detentCount;
+        ESP_LOGI(TAG, "Detent count changed to %d", detentCount);
     } else {
-        ESP_LOGW(TAG, "Invalid window size: %.1f (must be 0.1-30.0)", window_size);
+        ESP_LOGW(TAG, "Invalid detent count: %d (must be 1-360)", detentCount);
     }
 }
 
 void SimpleFOCMotorService::enableHaptics(bool enabled) {
-    hapticCfg_.enabled = enabled;
-    ESP_LOGI(TAG, "Haptics %s", enabled ? "enabled" : "disabled");
+    // TODO:
 }
 
-SimpleFOCMotorService::HapticConfig SimpleFOCMotorService::getHapticConfig() const {
-    return hapticCfg_;
+// ---- Angle offset system methods ----
+
+void SimpleFOCMotorService::setOffsetAngle(float angle) {
+    // Normalize the offset angle to [0, 360)
+    while (angle < 0.0f) angle += 360.0f;
+    while (angle >= 360.0f) angle -= 360.0f;
+    
+    offsetAngle_ = angle;
+    
+    // Reset global angle tracking when offset changes
+    // This ensures the global angle starts from the new virtual origin
+    globalAngle_ = 0.0f;
+    globalAngleInitialized_ = false;
+    
+    ESP_LOGI(TAG, "Offset angle set to %.1f°, global angle reset", offsetAngle_);
+}
+
+float SimpleFOCMotorService::getOffsetAngle() const {
+    return offsetAngle_;
+}
+
+float SimpleFOCMotorService::getRawAngle() const {
+    if (!sensor_) return 0.0f;
+    
+    float sensorAngleRad = sensor_->getSensorAngle();
+    float rawAngleDeg = sensorAngleRad * 180.0f / M_PI;  // Direct conversion to avoid const issue
+    
+    // Normalize to [0, 360)
+    while (rawAngleDeg < 0.0f) rawAngleDeg += 360.0f;
+    while (rawAngleDeg >= 360.0f) rawAngleDeg -= 360.0f;
+    
+    return rawAngleDeg;
+}
+
+// ---- Global angle system methods ----
+
+void SimpleFOCMotorService::setGlobalAngle(float angle) {
+    globalAngle_ = angle;
+    globalAngleInitialized_ = true;
+    ESP_LOGI(TAG, "Global angle set to %.1f°", globalAngle_);
+}
+
+float SimpleFOCMotorService::getGlobalAngle() const {
+    return globalAngle_;
+}
+
+void SimpleFOCMotorService::resetGlobalAngle() {
+    globalAngle_ = 0.0f;
+    globalAngleInitialized_ = false;
+    ESP_LOGI(TAG, "Global angle reset to 0°");
 }
