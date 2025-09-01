@@ -58,10 +58,11 @@ void motor_service_task(void* arg) {
     // motor_service->setOffsetAngle(0.0f);
     Haptics haptics = {
         .angle = 180.0f,
-        .detentCount = 45,
-        .strength = 1.5f,
-        .firstEndStop = 90.0f,
-        .secondEndStop = 270.0f,
+        .detentCount = 10,
+        .snapDetents = true,
+        .strength = 2.0f,
+        // .firstEndStop = 90.0f,
+        // .secondEndStop = 270.0f,
     };
     motor_service->setHaptics(haptics);
     // Note: setDetentCount() now auto-configures strength and window for stability

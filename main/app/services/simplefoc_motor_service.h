@@ -32,6 +32,7 @@ struct LoopValues {
 struct Haptics {
     float angle;
     std::optional<int> detentCount;
+    std::optional<bool> snapDetents;
     std::optional<float> strength;
     std::optional<float> firstEndStop; 
     std::optional<float> secondEndStop;
@@ -113,6 +114,7 @@ private:
     float firstEndStopAngle_{0.0f};
     float secondEndStopAngle_{0.0f};
     float strength_{1.5f};
+    bool snapDetents_{false};
 
     // Calculated
     float detentSpacingDeg_{1.0f};
@@ -127,11 +129,20 @@ private:
     float globalAngle_{0.0f};                   // Global angle (can exceed 360°)
     float lastWrappedAngle_{0.0f};              // Last wrapped angle for delta calculation
     bool globalAngleInitialized_{false};         // Track if global angle has been initialized
+    
+    // Direction change detection for snap stability
+    HapticDirection lastSnapDirection_{STATIONARY};
+    uint32_t lastDirectionChangeTime_{0};
+    static constexpr uint32_t DIRECTION_SETTLE_TIME_MS = 100;  // 100ms settle time
 
 
     float radToDeg(float rad);
+    int getClosestHapticItem(LoopValues values);
+    float getCenterOfClosestHapticItem(LoopValues values);
+    float getDistanceFromCenterOfClosestHapticItem(LoopValues values);
     LoopValues getLoopValues(BLDCMotor* motor, MT6701* sensor);
-    float getTorqueValueForLoopValues(LoopValues values);
+    float getTorqueValueForDetents(LoopValues values);
+    float getTorqueValueForSnapPoints(LoopValues values);
     float getEndStopTorqueValue(LoopValues values);
     bool isOutOfBounds(LoopValues values);
     

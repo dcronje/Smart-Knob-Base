@@ -346,13 +346,10 @@ float SimpleFOCMotorService::getEndStopTorqueValue(LoopValues values) {
     return torque;
 }
 
-float SimpleFOCMotorService::getTorqueValueForLoopValues(LoopValues values) {
-    // Calculate detent positions based on rotation direction
-
+int SimpleFOCMotorService::getClosestHapticItem(LoopValues values) {
     if (!detentCount_) {
-        return 0.0f;
+        return 0;
     }
-
     float detentSpacing = detentSpacingDeg_;
     float currentAngle = values.angle;
     float velocity = values.velocity;
@@ -361,7 +358,27 @@ float SimpleFOCMotorService::getTorqueValueForLoopValues(LoopValues values) {
     // detentStartOffsetAngle_ is always set (0.0f when no end stops)
     float relativeAngle = currentAngle - detentStartOffsetAngle_;
     int closestDetent = (int)std::round(relativeAngle / detentSpacing);
+    return closestDetent;
+}
+
+float SimpleFOCMotorService::getCenterOfClosestHapticItem(LoopValues values) {
+    if (!detentCount_) {
+        return 0.0f;
+    }
+    float detentSpacing = detentSpacingDeg_;
+    int closestDetent = getClosestHapticItem(values);
     float detentCenter = detentStartOffsetAngle_ + (closestDetent * detentSpacing);
+
+    return detentCenter;
+}
+
+float SimpleFOCMotorService::getDistanceFromCenterOfClosestHapticItem(LoopValues values) {
+    if (!detentCount_) {
+        return 0.0f;
+    }
+    float detentSpacing = detentSpacingDeg_;
+    float currentAngle = values.angle;
+    float detentCenter = getCenterOfClosestHapticItem(values);
     
     // Calculate distance from detent center
     float distanceFromCenter = currentAngle - detentCenter;
@@ -373,6 +390,26 @@ float SimpleFOCMotorService::getTorqueValueForLoopValues(LoopValues values) {
     while (distanceFromCenter < -detentSpacing / 2.0f) {
         distanceFromCenter += detentSpacing;
     }
+    return distanceFromCenter;
+}
+
+float SimpleFOCMotorService::getTorqueValueForDetents(LoopValues values) {
+    // Calculate detent positions based on rotation direction
+
+    if (!detentCount_) {
+        return 0.0f;
+    }
+    
+    float currentAngle = values.angle;
+    float velocity = values.velocity;
+
+    // ESP_LOGI(TAG, "Angle: %.1f°", 
+    //     currentAngle);
+    
+    // Calculate distance from detent center
+    float distanceFromCenter = getDistanceFromCenterOfClosestHapticItem(values);
+
+    float detentSpacing = detentSpacingDeg_;
     
     // Calculate window size ensuring at least 50% dead space between detents
     float maxWindowSize = detentSpacing * 0.25f;  // 25% on each side = 50% total
@@ -428,14 +465,71 @@ float SimpleFOCMotorService::getTorqueValueForLoopValues(LoopValues values) {
     float velocityScale = std::min(velocity / 100.0f, 1.0f);  // Scale with velocity, cap at 1.0
     torque *= velocityScale;
     
-    // Debug logging (comment out in production)
-    // ESP_LOGI(TAG, "Angle: %.1f°, Detent: %.1f°, Dist: %.2f, Vel: %.1f°/s, Torque: %.3f, Window: %.2f", 
-    //          currentAngle, detentCenter, distanceFromCenter, velocity, torque, windowSize);
+    
     
     // Additional debug for offset-based detents
     // ESP_LOGI(TAG, "Detent calc: angle=%.1f°, offset=%.1f°, relative=%.1f°, center=%.1f°", 
     //          currentAngle, detentStartOffsetAngle_, relativeAngle, detentCenter);
     
+    return torque;
+}
+
+float SimpleFOCMotorService::getTorqueValueForSnapPoints(LoopValues values) {
+    // Early exit if no detents configured
+    if (!detentCount_) {
+        return 0.0f;
+    }
+
+    float currentAngle = values.angle;
+    float velocity = values.velocity;
+    
+    // EARLY EXIT 1: Don't calculate if moving too fast (anti-jitter)
+    if (abs(velocity) > 500.0f) {
+        return 0.0f;
+    }
+    
+    // EARLY EXIT 2: Don't calculate if velocity is very low (prevent constant calculations)
+    if (abs(velocity) < 1.0f) {
+        return 0.0f;
+    }
+
+    float torque = 0.0f;  // Initialize torque variable
+    float centerOfClosestHapticItem = getCenterOfClosestHapticItem(values);
+    float detentSpacing = detentSpacingDeg_;
+    float distanceFromCenter = abs(currentAngle - centerOfClosestHapticItem);
+    if (distanceFromCenter < 1.0f) {
+        return 0.0f;
+    }
+    
+    // Get actual movement direction from velocity
+    HapticDirection movementDirection = values.direction;
+    
+    // Check for direction change
+    uint32_t currentTime = esp_timer_get_time() / 1000;  // Convert to milliseconds
+    bool directionChanged = false;
+    
+    if (lastSnapDirection_ != STATIONARY && lastSnapDirection_ != movementDirection) {
+        // Direction changed - record the time
+        lastDirectionChangeTime_ = currentTime;
+        directionChanged = true;
+    }
+    
+    // Update last direction
+    lastSnapDirection_ = movementDirection;
+    
+    float multiplier = distanceFromCenter / detentSpacing;
+
+    if (currentAngle > centerOfClosestHapticItem) {
+        torque = -strength_ * multiplier;
+    } else {
+        torque = strength_ * multiplier;
+    }
+    
+    // Apply direction change penalty if within settle time
+    if (directionChanged || (currentTime - lastDirectionChangeTime_) < DIRECTION_SETTLE_TIME_MS) {
+        torque *= 0.5f;  // Reduce torque by 50% during direction changes
+    }
+
     return torque;
 }
 
@@ -482,8 +576,12 @@ void SimpleFOCMotorService::task() {
         if (isOutOfBounds(values)) {
             float torque = getEndStopTorqueValue(values);
             motor_->move(torque);
+        } else if (snapDetents_) {
+            float torqueOutput = getTorqueValueForSnapPoints(values);
+            ESP_LOGI(TAG, "Snapping active: torque=%.3f", torqueOutput);
+            motor_->move(torqueOutput);
         } else {
-            float torqueOutput = getTorqueValueForLoopValues(values);
+            float torqueOutput = getTorqueValueForDetents(values);
             motor_->move(torqueOutput);
         }
         
@@ -706,7 +804,9 @@ bool SimpleFOCMotorService::setHaptics(Haptics haptics) {
     
     // Set strength
     strength_ = strength;
+    snapDetents_ = haptics.snapDetents.value_or(false);
     
+    ESP_LOGI(TAG, "Snap detents: %s", snapDetents_ ? "ENABLED" : "DISABLED");
     ESP_LOGI(TAG, "Haptic configuration applied successfully");
     return true;
 }
