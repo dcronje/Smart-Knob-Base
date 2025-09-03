@@ -334,13 +334,13 @@ float SimpleFOCMotorService::getEndStopTorqueValue(LoopValues values) {
     if (currentAngle < firstEndStopAngle_) {
         float angleToFirstEndStop = firstEndStopAngle_ - currentAngle;
         torque = maxTorque * (angleToFirstEndStop / maxTorqueAngle);
-        ESP_LOGI(TAG, "Below first end stop: angle=%.1f°, endStop=%.1f°, torque=%.2f", 
-                 currentAngle, firstEndStopAngle_, torque);
+        // ESP_LOGI(TAG, "Below first end stop: angle=%.1f°, endStop=%.1f°, torque=%.2f", 
+        //          currentAngle, firstEndStopAngle_, torque);
     } else if (currentAngle > secondEndStopAngle_) {
         float angleToSecondEndStop = currentAngle - secondEndStopAngle_;
         torque = -maxTorque * (angleToSecondEndStop / maxTorqueAngle);  // Negative torque opposes movement
-        ESP_LOGI(TAG, "Above second end stop: angle=%.1f°, endStop=%.1f°, torque=%.2f", 
-                 currentAngle, secondEndStopAngle_, torque);
+        // ESP_LOGI(TAG, "Above second end stop: angle=%.1f°, endStop=%.1f°, torque=%.2f", 
+        //          currentAngle, secondEndStopAngle_, torque);
     }
     
     return torque;
@@ -549,16 +549,19 @@ bool SimpleFOCMotorService::isOutOfBounds(LoopValues values) {
     bool belowLowerBound = checkAngle < firstEndStopAngle_;
     bool aboveUpperBound = checkAngle > secondEndStopAngle_;
     
-    if (belowLowerBound || aboveUpperBound) {
-        ESP_LOGI(TAG, "Out of bounds: angle=%.1f°, range=[%.1f°, %.1f°]", 
-                 checkAngle, firstEndStopAngle_, secondEndStopAngle_);
-    }
+    // if (belowLowerBound || aboveUpperBound) {
+    //     ESP_LOGI(TAG, "Out of bounds: angle=%.1f°, range=[%.1f°, %.1f°]", 
+    //              checkAngle, firstEndStopAngle_, secondEndStopAngle_);
+    // }
     
     return belowLowerBound || aboveUpperBound;
 }
 
 void SimpleFOCMotorService::task() {
     ESP_LOGI(TAG, "SimpleFOC motor task started with running=%d status", running_);
+    
+    // Reset temperature status to normal on startup
+    resetTemperatureStatus();
     
     TickType_t lastWakeTime = xTaskGetTickCount();
     
@@ -570,18 +573,24 @@ void SimpleFOCMotorService::task() {
              cfg_.loop_hz, (unsigned long)frequency);
     
     while (running_) {
+        // Check temperature status (non-blocking)
+        checkTemperatureStatus();
+        
         // Run FOC loop
         motor_->loopFOC();
         LoopValues values = getLoopValues(motor_, sensor_);
         if (isOutOfBounds(values)) {
             float torque = getEndStopTorqueValue(values);
+            torque = applyTemperatureScaling(torque);  // Apply temperature scaling
             motor_->move(torque);
         } else if (snapDetents_) {
             float torqueOutput = getTorqueValueForSnapPoints(values);
+            torqueOutput = applyTemperatureScaling(torqueOutput);  // Apply temperature scaling
             ESP_LOGI(TAG, "Snapping active: torque=%.3f", torqueOutput);
             motor_->move(torqueOutput);
         } else {
             float torqueOutput = getTorqueValueForDetents(values);
+            torqueOutput = applyTemperatureScaling(torqueOutput);  // Apply temperature scaling
             motor_->move(torqueOutput);
         }
         
@@ -595,6 +604,70 @@ void SimpleFOCMotorService::task() {
 
 float SimpleFOCMotorService::radToDeg(float rad) {
     return rad * 180.0f / M_PI;
+}
+
+// ---- Temperature monitoring integration ----
+
+void SimpleFOCMotorService::setTemperatureQueue(QueueHandle_t queue) {
+    temperature_queue_ = queue;
+    ESP_LOGI(TAG, "Temperature queue set for motor service");
+}
+
+TemperatureStatus SimpleFOCMotorService::getCurrentTemperatureStatus() const {
+    return current_temp_status_;
+}
+
+void SimpleFOCMotorService::checkTemperatureStatus() {
+    if (!temperature_queue_) {
+        return;  // No temperature monitoring available
+    }
+    
+    TemperatureData data;
+    // Check queue non-blocking (don't wait)
+    if (xQueueReceive(temperature_queue_, &data, 0) == pdTRUE) {
+        current_temperature_ = data.temperature;
+        current_temp_status_ = data.status;
+        
+        // Log temperature status changes
+        static TemperatureStatus last_status = TEMP_NORMAL;
+        if (current_temp_status_ != last_status) {
+            ESP_LOGI(TAG, "Temperature status changed: %d -> %d (%.1f°C)", 
+                     last_status, current_temp_status_, current_temperature_);
+            last_status = current_temp_status_;
+        }
+    }
+}
+
+float SimpleFOCMotorService::applyTemperatureScaling(float torque) {
+    switch (current_temp_status_) {
+        case TEMP_CRITICAL:
+            ESP_LOGE(TAG, "TEMPERATURE CRITICAL: Motor disabled (%.1f°C)", current_temperature_);
+            return 0.0f;  // Emergency shutdown
+            
+        case TEMP_WARNING:
+            // Reduce torque proportionally (50% reduction)
+            torque *= 0.5f;
+            ESP_LOGI(TAG, "Temperature warning: Torque reduced to 50%% (%.1f°C)", current_temperature_);
+            break;
+            
+        case TEMP_COOLDOWN:
+            ESP_LOGI(TAG, "Temperature cooldown: Resuming normal operation (%.1f°C)", current_temperature_);
+            // Resume normal operation
+            break;
+            
+        case TEMP_NORMAL:
+        default:
+            // Normal operation
+            break;
+    }
+    
+    return torque;
+}
+
+void SimpleFOCMotorService::resetTemperatureStatus() {
+    current_temp_status_ = TEMP_NORMAL;
+    current_temperature_ = 25.0f;
+    ESP_LOGI(TAG, "Temperature status manually reset to normal");
 }
 
 bool SimpleFOCMotorService::setHaptics(Haptics haptics) {

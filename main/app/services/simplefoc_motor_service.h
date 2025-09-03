@@ -6,6 +6,7 @@
 #include "esp_log.h"
 #include "esp_simplefoc.h"
 #include "constants.h"
+#include "temperature_types.h"
 #include <functional>
 
 // Service that runs the high-rate FOC control loop using ESP SimpleFOC
@@ -79,6 +80,13 @@ public:
     void enableHaptics(bool enabled);           // Enable/disable haptics on the fly
 
     float getRawAngle() const;                  // Get raw sensor angle (without offset)
+    
+    // ---- Temperature monitoring integration ----
+    void setTemperatureQueue(QueueHandle_t queue);  // Set queue for temperature updates
+    TemperatureStatus getCurrentTemperatureStatus() const;  // Get current temperature status
+    void resetTemperatureStatus();  // Force reset temperature status to normal
+    void checkTemperatureStatus();  // Check temperature status from queue
+    float applyTemperatureScaling(float torque);  // Apply temperature scaling to torque
 
     // ---- Angle offset system ----
     void setOffsetAngle(float angle);           // Set virtual origin offset
@@ -134,6 +142,11 @@ private:
     HapticDirection lastSnapDirection_{STATIONARY};
     uint32_t lastDirectionChangeTime_{0};
     static constexpr uint32_t DIRECTION_SETTLE_TIME_MS = 100;  // 100ms settle time
+    
+    // Temperature monitoring
+    QueueHandle_t temperature_queue_{nullptr};
+    TemperatureStatus current_temp_status_{TEMP_NORMAL};
+    float current_temperature_{25.0f};
 
 
     float radToDeg(float rad);

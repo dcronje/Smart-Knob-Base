@@ -20,6 +20,9 @@
 #define MOTOR_ENABLE_GPIO 2        // Motor enable/disable
 #define MOTOR_FAULT_GPIO 1         // Fault detection input
 
+// DS18B20 Temperature Sensor GPIO pin
+#define TEMP_SENSOR_GPIO 14  // OneWire temperature sensor
+
 // Note: Adjust these GPIO pin numbers to match your hardware setup
 // Make sure these pins don't conflict with other peripherals
 // Using SPI3_HOST to avoid conflicts with LED strip (which might use SPI2) 

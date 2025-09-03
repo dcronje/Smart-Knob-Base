@@ -6,7 +6,7 @@ documentation: https://docs.espressif.com/projects/esp-iot-solution/en/latest/ba
 issues: https://github.com/espressif/esp-iot-solution/issues
 repository: git://github.com/espressif/esp-iot-solution.git
 repository_info:
-  commit_sha: 6329721454b9bb241cd1bdcf376b67569a9f8f29
+  commit_sha: 36792767ff23111c8fae8e57401d716e8da83e71
   path: components/i2c_bus
 url: https://github.com/espressif/esp-iot-solution/tree/master/components/i2c_bus
-version: 1.4.1
+version: 1.4.2

@@ -1,0 +1,275 @@
+#include "temperature_monitor_service.h"
+
+static const char* TAG = "TemperatureMonitor";
+
+esp_err_t TemperatureMonitorService::initialize() {
+    if (initialized_) {
+        ESP_LOGW(TAG, "Temperature monitor already initialized");
+        return ESP_OK;
+    }
+
+    ESP_LOGI(TAG, "Initializing temperature monitor service...");
+
+    // Create temperature queue for communication with motor task
+    temperature_queue_ = xQueueCreate(5, sizeof(TemperatureData));
+    if (!temperature_queue_) {
+        ESP_LOGE(TAG, "Failed to create temperature queue");
+        return ESP_ERR_NO_MEM;
+    }
+
+    // Initialize temperature sensor
+    esp_err_t ret = initializeTemperatureSensor();
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "Temperature sensor initialization failed, continuing without sensor");
+        // Don't return error - we can still run without temperature sensor
+    } else {
+        ESP_LOGI(TAG, "Temperature sensor initialized successfully on GPIO %d", TEMP_SENSOR_GPIO);
+    }
+
+    initialized_ = true;
+    ESP_LOGI(TAG, "Temperature monitor service initialized");
+    return ESP_OK;
+}
+
+esp_err_t TemperatureMonitorService::start(UBaseType_t task_prio, BaseType_t core) {
+    if (!initialized_) {
+        ESP_LOGE(TAG, "Temperature monitor not initialized");
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    if (running_) {
+        ESP_LOGW(TAG, "Temperature monitor already running");
+        return ESP_OK;
+    }
+
+    ESP_LOGI(TAG, "Starting temperature monitor task on core %d with priority %d", core, task_prio);
+
+    BaseType_t ret = xTaskCreatePinnedToCore(
+        task_trampoline,
+        "temp_monitor",
+        4096,  // Stack size
+        this,
+        task_prio,
+        &th_,
+        core
+    );
+
+    if (ret != pdPASS) {
+        ESP_LOGE(TAG, "Failed to create temperature monitor task");
+        return ESP_ERR_NO_MEM;
+    }
+
+    running_ = true;
+    ESP_LOGI(TAG, "Temperature monitor task started");
+    return ESP_OK;
+}
+
+void TemperatureMonitorService::stop() {
+    if (!running_) return;
+
+    ESP_LOGI(TAG, "Stopping temperature monitor service...");
+
+    if (th_) {
+        vTaskDelete(th_);
+        th_ = nullptr;
+    }
+
+    // Clean up temperature sensor
+    if (ds18b20_handle_) {
+        ds18b20_del_device(ds18b20_handle_);
+        ds18b20_handle_ = nullptr;
+        ESP_LOGI(TAG, "DS18B20 device cleaned up");
+    }
+
+    if (onewire_handle_) {
+        onewire_bus_del(onewire_handle_);
+        onewire_handle_ = nullptr;
+        ESP_LOGI(TAG, "OneWire bus cleaned up");
+    }
+
+    // Clean up queue
+    if (temperature_queue_) {
+        vQueueDelete(temperature_queue_);
+        temperature_queue_ = nullptr;
+        ESP_LOGI(TAG, "Temperature queue cleaned up");
+    }
+
+    running_ = false;
+    initialized_ = false;
+    ESP_LOGI(TAG, "Temperature monitor service stopped");
+}
+
+void TemperatureMonitorService::task() {
+    ESP_LOGI(TAG, "Temperature monitor task running on core %d", xPortGetCoreID());
+
+    TickType_t lastWakeTime = xTaskGetTickCount();
+    const TickType_t frequency = pdMS_TO_TICKS(cfg_.check_interval_ms);
+
+    while (running_) {
+        // Read temperature
+        float temperature = readTemperature();
+        
+        // Determine status
+        TemperatureStatus status = determineStatus(temperature);
+        
+        // Update current state
+        current_temperature_ = temperature;
+        current_status_ = status;
+        
+        // Send update to motor task
+        sendTemperatureUpdate(temperature, status);
+        
+        // Log temperature periodically
+        ESP_LOGI(TAG, "Temperature: %.1f°C, Status: %d", temperature, status);
+        
+        // Wait for next check
+        vTaskDelayUntil(&lastWakeTime, frequency);
+    }
+
+    ESP_LOGI(TAG, "Temperature monitor task stopped");
+}
+
+esp_err_t TemperatureMonitorService::initializeTemperatureSensor() {
+    // Configure OneWire bus
+    onewire_bus_config_t bus_config = {
+        .bus_gpio_num = TEMP_SENSOR_GPIO,
+        .flags = {
+            .en_pull_up = true,
+        }
+    };
+    
+    // Configure RMT backend
+    onewire_bus_rmt_config_t rmt_config = {
+        .max_rx_bytes = 10,  // 1byte ROM command + 8byte ROM number + 1byte device command
+    };
+    
+    esp_err_t ret = onewire_new_bus_rmt(&bus_config, &rmt_config, &onewire_handle_);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to create OneWire bus: %s", esp_err_to_name(ret));
+        return ret;
+    }
+    
+    // Search for DS18B20 device
+    onewire_device_iter_handle_t iter = NULL;
+    onewire_device_t next_onewire_device;
+    esp_err_t search_result = ESP_OK;
+    bool found = false;
+    
+    // Create device iterator for searching
+    ret = onewire_new_device_iter(onewire_handle_, &iter);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to create device iterator: %s", esp_err_to_name(ret));
+        return ret;
+    }
+    
+    ESP_LOGI(TAG, "Searching for DS18B20 devices on GPIO %d...", TEMP_SENSOR_GPIO);
+    
+    do {
+        search_result = onewire_device_iter_get_next(iter, &next_onewire_device);
+        if (search_result == ESP_OK) {
+            // Check if the device is a DS18B20
+            ds18b20_config_t ds_cfg = {};
+            if (ds18b20_new_device(&next_onewire_device, &ds_cfg, &ds18b20_handle_) == ESP_OK) {
+                ESP_LOGI(TAG, "Found DS18B20 device, address: %016llX", next_onewire_device.address);
+                found = true;
+                break;
+            } else {
+                ESP_LOGI(TAG, "Found unknown device, address: %016llX", next_onewire_device.address);
+            }
+        }
+    } while (search_result != ESP_ERR_NOT_FOUND);
+    
+    onewire_del_device_iter(iter);
+    
+    if (!found) {
+        ESP_LOGW(TAG, "No DS18B20 device found on GPIO %d", TEMP_SENSOR_GPIO);
+        return ESP_ERR_NOT_FOUND;
+    }
+    
+    ESP_LOGI(TAG, "DS18B20 temperature sensor initialized successfully");
+    return ESP_OK;
+}
+
+float TemperatureMonitorService::readTemperature() {
+    if (!ds18b20_handle_) {
+        return 25.0f;  // Return safe default if sensor not initialized
+    }
+    
+    float temperature = 0.0f;
+    esp_err_t ret;
+    
+    // Trigger temperature conversion
+    ret = ds18b20_trigger_temperature_conversion(ds18b20_handle_);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to trigger temperature conversion: %s", esp_err_to_name(ret));
+        return 25.0f;  // Return safe default
+    }
+    
+    // Wait for conversion (750ms for 12-bit resolution)
+    vTaskDelay(pdMS_TO_TICKS(750));
+    
+    // Read temperature
+    ret = ds18b20_get_temperature(ds18b20_handle_, &temperature);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to read temperature: %s", esp_err_to_name(ret));
+        return 25.0f;  // Return safe default
+    }
+    
+    return temperature;
+}
+
+TemperatureStatus TemperatureMonitorService::determineStatus(float temperature) {
+    TemperatureStatus new_status;
+    
+    // Check for critical temperature
+    if (temperature >= cfg_.critical_threshold) {
+        was_critical_ = true;
+        new_status = TEMP_CRITICAL;
+    }
+    // Check for warning temperature
+    else if (temperature >= cfg_.warning_threshold) {
+        new_status = TEMP_WARNING;
+    }
+    // Check for cooldown (if we were previously critical)
+    else if (was_critical_ && temperature <= cfg_.cooldown_threshold) {
+        was_critical_ = false;
+        new_status = TEMP_COOLDOWN;
+    }
+    // Normal temperature
+    else {
+        new_status = TEMP_NORMAL;
+    }
+    
+    // Debug: Log status changes
+    static TemperatureStatus last_status = TEMP_NORMAL;
+    if (new_status != last_status) {
+        ESP_LOGI(TAG, "Temp status change: %d -> %d (%.1f°C, was_critical: %s)", 
+                 last_status, new_status, temperature, was_critical_ ? "true" : "false");
+        last_status = new_status;
+    }
+    
+    return new_status;
+}
+
+void TemperatureMonitorService::sendTemperatureUpdate(float temperature, TemperatureStatus status) {
+    if (!temperature_queue_) {
+        return;
+    }
+    
+    TemperatureData data = {
+        .temperature = temperature,
+        .status = status,
+        .timestamp = static_cast<uint32_t>(esp_timer_get_time() / 1000)  // Convert to milliseconds
+    };
+    
+    // Send to queue (non-blocking)
+    if (xQueueSend(temperature_queue_, &data, 0) != pdTRUE) {
+        ESP_LOGW(TAG, "Temperature queue full, dropping update");
+    }
+}
+
+void TemperatureMonitorService::setConfig(const Config& cfg) {
+    cfg_ = cfg;
+    ESP_LOGI(TAG, "Temperature monitor config updated: warning=%.1f°C, critical=%.1f°C, cooldown=%.1f°C",
+             cfg_.warning_threshold, cfg_.critical_threshold, cfg_.cooldown_threshold);
+}

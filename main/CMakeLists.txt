@@ -6,6 +6,7 @@ idf_component_register(
         "app/services/canvas_light_ring_service.cpp"
         "app/services/angle_sensor_service.cpp"
         "app/services/simplefoc_motor_service.cpp"
+        "app/services/temperature_monitor_service.cpp"
         "app/demos/light_ring_demo.cpp"
     INCLUDE_DIRS 
         "."

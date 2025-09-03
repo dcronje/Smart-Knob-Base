@@ -6,12 +6,14 @@
 #include "esp_timer.h"
 #include "driver/gpio.h"
 #include "app/services/simplefoc_motor_service.h"
+#include "app/services/temperature_monitor_service.h"
 #include "constants.h"
 
 static const char* TAG = "SimpleFOC_Main";
 
 // Global services
 static SimpleFOCMotorService* motor_service = nullptr;
+static TemperatureMonitorService* temp_service = nullptr;
 
 // Motor service task
 void motor_service_task(void* arg) {
@@ -58,11 +60,11 @@ void motor_service_task(void* arg) {
     // motor_service->setOffsetAngle(0.0f);
     Haptics haptics = {
         .angle = 180.0f,
-        .detentCount = 10,
-        .snapDetents = true,
+        .detentCount = 32,
+        // .snapDetents = true,
         .strength = 2.0f,
-        // .firstEndStop = 90.0f,
-        // .secondEndStop = 270.0f,
+        .firstEndStop = 30.0f,
+        .secondEndStop = 330.0f,
     };
     motor_service->setHaptics(haptics);
     // Note: setDetentCount() now auto-configures strength and window for stability
@@ -75,6 +77,63 @@ void motor_service_task(void* arg) {
         static uint32_t iteration = 0;
         if (++iteration % 10 == 0) {
             ESP_LOGI(TAG, "Motor service task running - iteration: %lu", iteration);
+        }
+    }
+}
+
+// Temperature monitoring task
+void temperature_monitor_task(void* arg) {
+    ESP_LOGI(TAG, "Temperature monitor task started");
+    
+    // Initialize temperature service
+    TemperatureMonitorService::Config temp_cfg = {
+        .check_interval_ms = 1000,
+        .warning_threshold = 40.0f,
+        .critical_threshold = 50.0f,
+        .cooldown_threshold = 35.0f
+    };
+    
+    temp_service = new TemperatureMonitorService(temp_cfg);
+    
+    if (!temp_service) {
+        ESP_LOGE(TAG, "Failed to create temperature service");
+        vTaskDelete(nullptr);
+        return;
+    }
+    
+    // Initialize temperature service
+    esp_err_t ret = temp_service->initialize();
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to initialize temperature service: %s", esp_err_to_name(ret));
+        vTaskDelete(nullptr);
+        return;
+    }
+    
+    // Start temperature service on Core 1
+    ret = temp_service->start(5, 1); // Priority 5, Core 1
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to start temperature service: %s", esp_err_to_name(ret));
+        vTaskDelete(nullptr);
+        return;
+    }
+    
+    ESP_LOGI(TAG, "Temperature service started successfully on Core 1");
+    
+    // Connect temperature queue to motor service
+    if (motor_service && temp_service) {
+        QueueHandle_t temp_queue = temp_service->getTemperatureQueue();
+        motor_service->setTemperatureQueue(temp_queue);
+        ESP_LOGI(TAG, "Temperature queue connected to motor service");
+    }
+    
+    // Keep task alive
+    while (1) {
+        vTaskDelay(pdMS_TO_TICKS(5000)); // Check every 5 seconds
+        
+        // Task health monitoring
+        static uint32_t iteration = 0;
+        if (++iteration % 12 == 0) { // Every minute
+            ESP_LOGI(TAG, "Temperature service task running - iteration: %lu", iteration);
         }
     }
 }
@@ -117,26 +176,37 @@ extern "C" void app_main(void) {
     
     ESP_LOGI(TAG, "✅ System initialized");
     
-    // Create motor service task
+    // Create motor service task (Core 0 - high priority, time-critical)
     xTaskCreatePinnedToCore(
         motor_service_task,
         "motor_service",
         8192,
         nullptr,
-        7,
+        8,  // Higher priority for motor control
         nullptr,
-        0
+        0   // Core 0
     );
     
-    // Create LED status task
+    // Create temperature monitoring task (Core 1 - lower priority)
+    xTaskCreatePinnedToCore(
+        temperature_monitor_task,
+        "temp_monitor",
+        8192,
+        nullptr,
+        5,  // Lower priority
+        nullptr,
+        1   // Core 1
+    );
+    
+    // Create LED status task (Core 1 - lowest priority)
     xTaskCreatePinnedToCore(
         led_status_task,
         "led_status",
         4096,
         nullptr,
-        5,
+        3,  // Lowest priority
         nullptr,
-        0
+        1   // Core 1
     );
     
     ESP_LOGI(TAG, "🎯 All services started - waiting for motor initialization...");
