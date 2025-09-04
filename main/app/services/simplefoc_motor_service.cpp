@@ -162,17 +162,33 @@ esp_err_t SimpleFOCMotorService::initialize() {
     ESP_LOGI(TAG, "Testing motor wiring with startup kick...");
     ESP_LOGI(TAG, "Before kick: target=%.3f, voltage_limit=%.2f", motor_->target, motor_->voltage_limit);
     
+    float sensorAngleRad = sensor_->getSensorAngle();  // ✅ This is the mechanical angle!
+    float startAngle = this->radToDeg(sensorAngleRad);
+
     motor_->move(2.0f);  // Apply 2V forward
     ESP_LOGI(TAG, "After move(2.0): target=%.3f", motor_->target);
     vTaskDelay(pdMS_TO_TICKS(100));
     motor_->loopFOC();
     ESP_LOGI(TAG, "Forward kick: target=%.3f", motor_->target);
+
+    sensorAngleRad = sensor_->getSensorAngle();  // ✅ This is the mechanical angle!
+    float midAngle = this->radToDeg(sensorAngleRad);
     
     motor_->move(-2.0f); // Apply 2V reverse
     ESP_LOGI(TAG, "After move(-2.0): target=%.3f", motor_->target);
     vTaskDelay(pdMS_TO_TICKS(100));
     motor_->loopFOC();
     ESP_LOGI(TAG, "Reverse kick: target=%.3f", motor_->target);
+
+    sensorAngleRad = sensor_->getSensorAngle();  // ✅ This is the mechanical angle!
+    float endAngle = this->radToDeg(sensorAngleRad);
+
+    if (startAngle == midAngle || midAngle == endAngle) {
+        ESP_LOGE(TAG, "Sensor angle test failed: startAngle=%.3f, midAngle=%.3f, endAngle=%.3f", startAngle, midAngle, endAngle);
+        return ESP_ERR_INVALID_STATE;
+    } else {
+        ESP_LOGI(TAG, "Sensor angle test passed: startAngle=%.3f, midAngle=%.3f, endAngle=%.3f", startAngle, midAngle, endAngle);
+    }
     
     motor_->move(0.0f);  // Stop
     ESP_LOGI(TAG, "After move(0.0): target=%.3f", motor_->target);
