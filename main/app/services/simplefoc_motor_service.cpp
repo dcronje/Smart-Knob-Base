@@ -707,21 +707,34 @@ bool SimpleFOCMotorService::setHaptics(Haptics haptics) {
         return false;
     }
 
-    if (haptics.firstEndStop.has_value() && !haptics.secondEndStop.has_value()) {
-        ESP_LOGE(TAG, "First end stop provided without second end stop");
-        return false;
-    }
-
+    // Validate end stop configuration
     if (!haptics.firstEndStop.has_value() && haptics.secondEndStop.has_value()) {
         ESP_LOGE(TAG, "Second end stop provided without first end stop");
         return false;
     }
     
-    // Validate first end stop if provided
+    // Validate end stops - either single end stop or both first/second end stops
     bool hasEndStops = false;
     float firstEndStopAngle = 0.0f;
     float secondEndStopAngle = 0.0f;
-    if (haptics.firstEndStop.has_value() && haptics.secondEndStop.has_value()) {
+    
+    if (haptics.firstEndStop.has_value() && !haptics.secondEndStop.has_value()) {
+        // Single end stop creates symmetric barriers
+        float singleAngle = haptics.firstEndStop.value();
+        if (singleAngle < 0.0f || singleAngle >= 360.0f) {
+            ESP_LOGE(TAG, "Invalid single end stop angle: %.1f° (must be 0-360)", singleAngle);
+            return false;
+        }
+        
+        firstEndStopAngle = singleAngle;
+        secondEndStopAngle = singleAngle + 360.0f;  // Create symmetric barrier 360° later
+        hasEndStops = true;
+        
+        ESP_LOGI(TAG, "Single end stop configured: %.1f° (creates barriers at %.1f° and %.1f°)", 
+                 singleAngle, firstEndStopAngle, secondEndStopAngle);
+                 
+    } else if (haptics.firstEndStop.has_value() && haptics.secondEndStop.has_value()) {
+        // Traditional dual end stops
         float firstAngle = haptics.firstEndStop.value();
         if (firstAngle < 0.0f || firstAngle >= 360.0f) {
             ESP_LOGE(TAG, "Invalid first end stop angle: %.1f° (must be 0-360)", firstAngle);
@@ -754,22 +767,12 @@ bool SimpleFOCMotorService::setHaptics(Haptics haptics) {
             return false;
         }
         
-        // Calculate the target global angle
-        float targetGlobalAngle = (offset * 360.0f) + haptics.angle;
+        // Apply revolutions offset to end stops to span additional revolutions
         if (hasEndStops) {
-            if (targetGlobalAngle < firstEndStopAngle) {
-                ESP_LOGE(TAG, "Revolutions offset %d with angle %.1f° results in global angle %.1f°, which is below first end stop %.1f°", 
-                         offset, haptics.angle, targetGlobalAngle, firstEndStopAngle);
-                return false;
-            }
-        }
-
-        if (hasEndStops) {
-            if (targetGlobalAngle > secondEndStopAngle) {
-                ESP_LOGE(TAG, "Revolutions offset %d with angle %.1f° results in global angle %.1f°, which is above second end stop %.1f°", 
-                         offset, haptics.angle, targetGlobalAngle, secondEndStopAngle);
-                return false;
-            }
+            // Add extra revolutions to the second end stop
+            secondEndStopAngle += (offset * 360.0f);
+            ESP_LOGI(TAG, "Applied revolutions offset %d: second end stop adjusted to %.1f°", 
+                     offset, secondEndStopAngle);
         }
         
         hasRevolutionsOffset = true;
