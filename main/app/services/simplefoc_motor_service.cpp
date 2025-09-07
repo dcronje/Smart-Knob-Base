@@ -339,24 +339,35 @@ float SimpleFOCMotorService::getEndStopTorqueValue(LoopValues values) {
     float velocity = values.velocity;
     float direction = values.direction;
 
-    float maxTorque = 5.0f;
-    float maxTorqueAngle = 20.0f;
+    float maxTorque = 9.0f;
+    float maxTorqueAngle = 45.0f;
     float torque = 0.0f;
 
-    // The currentAngle is already offset-adjusted in the new coordinate system
-    // The end stop angles are absolute values in this same coordinate system
-    // So we can directly compare them
+    // Use the same angle logic as isOutOfBounds for consistency
+    float checkAngle = globalAngle;
     
-    if (currentAngle < firstEndStopAngle_) {
-        float angleToFirstEndStop = firstEndStopAngle_ - currentAngle;
-        torque = maxTorque * (angleToFirstEndStop / maxTorqueAngle);
+    if (checkAngle < firstEndStopAngle_) {
+        float angleToFirstEndStop = firstEndStopAngle_ - checkAngle;
+        if (angleToFirstEndStop <= maxTorqueAngle) {
+            // Gradually increase torque up to maxTorqueAngle
+            torque = maxTorque * (angleToFirstEndStop / maxTorqueAngle);
+        } else {
+            // Continue applying maximum torque beyond maxTorqueAngle
+            torque = maxTorque;
+        }
         // ESP_LOGI(TAG, "Below first end stop: angle=%.1f°, endStop=%.1f°, torque=%.2f", 
-        //          currentAngle, firstEndStopAngle_, torque);
-    } else if (currentAngle > secondEndStopAngle_) {
-        float angleToSecondEndStop = currentAngle - secondEndStopAngle_;
-        torque = -maxTorque * (angleToSecondEndStop / maxTorqueAngle);  // Negative torque opposes movement
+        //          checkAngle, firstEndStopAngle_, torque);
+    } else if (checkAngle > secondEndStopAngle_) {
+        float angleToSecondEndStop = checkAngle - secondEndStopAngle_;
+        if (angleToSecondEndStop <= maxTorqueAngle) {
+            // Gradually increase torque up to maxTorqueAngle
+            torque = -maxTorque * (angleToSecondEndStop / maxTorqueAngle);  // Negative torque opposes movement
+        } else {
+            // Continue applying maximum torque beyond maxTorqueAngle
+            torque = -maxTorque;
+        }
         // ESP_LOGI(TAG, "Above second end stop: angle=%.1f°, endStop=%.1f°, torque=%.2f", 
-        //          currentAngle, secondEndStopAngle_, torque);
+        //          checkAngle, secondEndStopAngle_, torque);
     }
     
     return torque;
@@ -543,7 +554,7 @@ float SimpleFOCMotorService::getTorqueValueForSnapPoints(LoopValues values) {
     
     // Apply direction change penalty if within settle time
     if (directionChanged || (currentTime - lastDirectionChangeTime_) < DIRECTION_SETTLE_TIME_MS) {
-        torque *= 0.5f;  // Reduce torque by 50% during direction changes
+        torque *= 0.75f;  // Reduce torque by 50% during direction changes
     }
 
     return torque;
@@ -555,18 +566,18 @@ bool SimpleFOCMotorService::isOutOfBounds(LoopValues values) {
         return false;
     }
     
-    float currentAngle = values.angle;
     float globalAngle = values.globalAngle;
     
-    // Use appropriate angle based on end stop type
-    float checkAngle = (endStopType_ == GLOBAL) ? globalAngle : currentAngle;
+    // Always use global angle for consistent end stop behavior
+    // This works correctly for both single and multi-revolution end stops
+    float checkAngle = globalAngle;
     
     // Check if we're outside the end stop range in the new coordinate system
     bool belowLowerBound = checkAngle < firstEndStopAngle_;
     bool aboveUpperBound = checkAngle > secondEndStopAngle_;
     
     // if (belowLowerBound || aboveUpperBound) {
-    //     ESP_LOGI(TAG, "Out of bounds: angle=%.1f°, range=[%.1f°, %.1f°]", 
+    //     ESP_LOGI(TAG, "Out of bounds: global=%.1f°, range=[%.1f°, %.1f°]", 
     //              checkAngle, firstEndStopAngle_, secondEndStopAngle_);
     // }
     
