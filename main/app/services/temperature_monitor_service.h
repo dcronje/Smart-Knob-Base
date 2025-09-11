@@ -10,6 +10,7 @@
 #include "onewire_bus.h"
 #include "ds18b20.h"
 #include "temperature_types.h"
+#include "service_interface.h"
 
 // Temperature monitoring constants
 #define MOTOR_TEMP_WARNING        40.0f   // °C - Start reducing torque
@@ -17,7 +18,7 @@
 #define MOTOR_TEMP_COOLDOWN       35.0f   // °C - Re-enable after cooling
 #define TEMP_CHECK_INTERVAL_MS    1000    // Check temperature every 1 second
 
-class TemperatureMonitorService {
+class TemperatureMonitorService : public ServiceInterface {
 public:
     struct Config {
         int check_interval_ms = TEMP_CHECK_INTERVAL_MS;
@@ -35,7 +36,14 @@ public:
     : TemperatureMonitorService(Config{}) {}
 
     // ---- Setup / control ----
-    esp_err_t initialize();
+    // ServiceInterface implementation
+    esp_err_t initialize() override;
+    esp_err_t startService() override;
+    esp_err_t stopService() override;
+    bool isReady() const override;
+    const char* getServiceName() const override;
+    
+    // Legacy methods for backward compatibility
     esp_err_t start(UBaseType_t task_prio = 5, BaseType_t core = 1);
     void stop();
     
@@ -43,6 +51,10 @@ public:
     QueueHandle_t getTemperatureQueue() const { return temperature_queue_; }
     TemperatureStatus getCurrentStatus() const { return current_status_; }
     float getCurrentTemperature() const { return current_temperature_; }
+    
+    // ---- Event callbacks ----
+    typedef void (*TemperatureChangeCallback)(float temperature, TemperatureStatus status);
+    void setTemperatureChangeCallback(TemperatureChangeCallback callback);
     
     // ---- Configuration ----
     void setConfig(const Config& cfg);
@@ -77,6 +89,9 @@ private:
     float current_temperature_{25.0f};
     TemperatureStatus current_status_{TEMP_NORMAL};
     uint32_t last_check_{0};
+    
+    // Event callbacks
+    TemperatureChangeCallback temperature_change_callback_{nullptr};
     
     // Status tracking
     bool was_critical_{false};  // Track if we were in critical state

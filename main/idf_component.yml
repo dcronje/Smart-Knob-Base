@@ -3,3 +3,4 @@ dependencies:
   espressif/esp_simplefoc: '*'
   espressif/onewire_bus: ^1.0.4
   espressif/ds18b20: ^0.1.2
+  nikas-belogolov/nanopb: ^0.4.10

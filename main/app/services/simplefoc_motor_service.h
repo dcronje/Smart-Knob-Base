@@ -7,6 +7,7 @@
 #include "esp_simplefoc.h"
 #include "constants.h"
 #include "temperature_types.h"
+#include "service_interface.h"
 #include <functional>
 
 // Service that runs the high-rate FOC control loop using ESP SimpleFOC
@@ -40,7 +41,7 @@ struct Haptics {
     std::optional<int> globalAngleRevolutionsOffset;  // Multi-revolution offset
 };
 
-class SimpleFOCMotorService {
+class SimpleFOCMotorService : public ServiceInterface {
 public:
 
     struct Config {
@@ -63,10 +64,14 @@ public:
     // ---- Setup / control ----
     void setConfig(const Config& c);
     
-    // Initialize motor and driver
-    esp_err_t initialize();
+    // ServiceInterface implementation
+    esp_err_t initialize() override;
+    esp_err_t startService() override;
+    esp_err_t stopService() override;
+    bool isReady() const override;
+    const char* getServiceName() const override;
     
-    // Start the motor service
+    // Legacy methods for backward compatibility
     esp_err_t start(UBaseType_t task_prio = 8, BaseType_t core = 0);
     void      stop();
     
@@ -87,6 +92,17 @@ public:
     void resetTemperatureStatus();  // Force reset temperature status to normal
     void checkTemperatureStatus();  // Check temperature status from queue
     float applyTemperatureScaling(float torque);  // Apply temperature scaling to torque
+    
+    // ---- Event callbacks ----
+    typedef void (*AngleChangeCallback)(float angle, float global_angle, int32_t item_index, int32_t prev_item_index, int32_t rotation_direction, float angle_past_item);
+    typedef void (*DetentReachedCallback)(float angle, float global_angle, int32_t item_index, int32_t prev_item_index, int32_t rotation_direction, float angle_past_item);
+    typedef void (*SnapPointReachedCallback)(float angle, float global_angle, int32_t item_index, int32_t prev_item_index, int32_t rotation_direction, float angle_past_item);
+    typedef void (*EndStopReachedCallback)(float angle, float global_angle, int32_t item_index, int32_t prev_item_index, int32_t rotation_direction, float angle_past_item);
+    
+    void setAngleChangeCallback(AngleChangeCallback callback);
+    void setDetentReachedCallback(DetentReachedCallback callback);
+    void setSnapPointReachedCallback(SnapPointReachedCallback callback);
+    void setEndStopReachedCallback(EndStopReachedCallback callback);
 
     // ---- Angle offset system ----
     void setOffsetAngle(float angle);           // Set virtual origin offset
@@ -147,11 +163,22 @@ private:
     QueueHandle_t temperature_queue_{nullptr};
     TemperatureStatus current_temp_status_{TEMP_NORMAL};
     float current_temperature_{25.0f};
+    
+    // Event callbacks
+    AngleChangeCallback angle_change_callback_{nullptr};
+    DetentReachedCallback detent_reached_callback_{nullptr};
+    SnapPointReachedCallback snap_point_reached_callback_{nullptr};
+    EndStopReachedCallback end_stop_reached_callback_{nullptr};
+    
+    // Event tracking
+    int32_t last_item_index_{-1};
+    int32_t current_item_index_{-1};
 
 
     float radToDeg(float rad);
     int getClosestHapticItem(LoopValues values);
     float getCenterOfClosestHapticItem(LoopValues values);
+    void generateEvents(LoopValues values);
     float getDistanceFromCenterOfClosestHapticItem(LoopValues values);
     LoopValues getLoopValues(BLDCMotor* motor, MT6701* sensor);
     float getTorqueValueForDetents(LoopValues values);

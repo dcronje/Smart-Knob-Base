@@ -1,4 +1,5 @@
 #include "temperature_monitor_service.h"
+#include <cmath>
 
 static const char* TAG = "TemperatureMonitor";
 
@@ -29,6 +30,23 @@ esp_err_t TemperatureMonitorService::initialize() {
     initialized_ = true;
     ESP_LOGI(TAG, "Temperature monitor service initialized");
     return ESP_OK;
+}
+
+esp_err_t TemperatureMonitorService::startService() {
+    return start(5, 1);  // Default priority 5, core 1
+}
+
+esp_err_t TemperatureMonitorService::stopService() {
+    stop();
+    return ESP_OK;
+}
+
+bool TemperatureMonitorService::isReady() const {
+    return initialized_ && running_;
+}
+
+const char* TemperatureMonitorService::getServiceName() const {
+    return "TemperatureMonitor";
 }
 
 esp_err_t TemperatureMonitorService::start(UBaseType_t task_prio, BaseType_t core) {
@@ -118,6 +136,19 @@ void TemperatureMonitorService::task() {
         
         // Send update to motor task
         sendTemperatureUpdate(temperature, status);
+        
+        // Generate temperature change event only if temperature changed by at least 0.1°C
+        static float last_reported_temperature = 0.0f;
+        static TemperatureStatus last_reported_status = TEMP_NORMAL;
+        
+        float temp_diff = fabsf(temperature - last_reported_temperature);
+        bool status_changed = (status != last_reported_status);
+        
+        if ((temp_diff >= 0.1f || status_changed) && temperature_change_callback_) {
+            temperature_change_callback_(temperature, status);
+            last_reported_temperature = temperature;
+            last_reported_status = status;
+        }
         
         // Log temperature periodically
         ESP_LOGI(TAG, "Temperature: %.1f°C, Status: %d", temperature, status);
@@ -272,4 +303,8 @@ void TemperatureMonitorService::setConfig(const Config& cfg) {
     cfg_ = cfg;
     ESP_LOGI(TAG, "Temperature monitor config updated: warning=%.1f°C, critical=%.1f°C, cooldown=%.1f°C",
              cfg_.warning_threshold, cfg_.critical_threshold, cfg_.cooldown_threshold);
+}
+
+void TemperatureMonitorService::setTemperatureChangeCallback(TemperatureChangeCallback callback) {
+    temperature_change_callback_ = callback;
 }

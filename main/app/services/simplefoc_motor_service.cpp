@@ -164,7 +164,7 @@ esp_err_t SimpleFOCMotorService::initialize() {
     
     float sensorAngleRad = sensor_->getSensorAngle();  // ✅ This is the mechanical angle!
     float startAngle = this->radToDeg(sensorAngleRad);
-
+    
     motor_->move(2.0f);  // Apply 2V forward
     ESP_LOGI(TAG, "After move(2.0): target=%.3f", motor_->target);
     vTaskDelay(pdMS_TO_TICKS(100));
@@ -199,6 +199,23 @@ esp_err_t SimpleFOCMotorService::initialize() {
     ESP_LOGI(TAG, "SimpleFOC motor service initialized successfully");
     
     return ESP_OK;
+}
+
+esp_err_t SimpleFOCMotorService::startService() {
+    return start(10, 0);  // High priority 10, core 0 for time-critical motor control
+}
+
+esp_err_t SimpleFOCMotorService::stopService() {
+    stop();
+    return ESP_OK;
+}
+
+bool SimpleFOCMotorService::isReady() const {
+    return initialized_ && running_;
+}
+
+const char* SimpleFOCMotorService::getServiceName() const {
+    return "SimpleFOCMotor";
 }
 
 esp_err_t SimpleFOCMotorService::start(UBaseType_t task_prio, BaseType_t core) {
@@ -606,6 +623,20 @@ void SimpleFOCMotorService::task() {
         // Run FOC loop
         motor_->loopFOC();
         LoopValues values = getLoopValues(motor_, sensor_);
+        
+        // Update current item index for event tracking (with jitter compensation)
+        static int32_t last_stable_item_index = -1;
+        int32_t new_item_index = getClosestHapticItem(values);
+        
+        // Only update if the item index has actually changed (not just due to jitter)
+        if (new_item_index != last_stable_item_index) {
+            current_item_index_ = new_item_index;
+            last_stable_item_index = new_item_index;
+        }
+        
+        // Generate events based on state changes
+        generateEvents(values);
+        
         if (isOutOfBounds(values)) {
             float torque = getEndStopTorqueValue(values);
             torque = applyTemperatureScaling(torque);  // Apply temperature scaling
@@ -613,13 +644,15 @@ void SimpleFOCMotorService::task() {
         } else if (snapDetents_) {
             float torqueOutput = getTorqueValueForSnapPoints(values);
             torqueOutput = applyTemperatureScaling(torqueOutput);  // Apply temperature scaling
-            ESP_LOGI(TAG, "Snapping active: torque=%.3f", torqueOutput);
             motor_->move(torqueOutput);
         } else {
             float torqueOutput = getTorqueValueForDetents(values);
             torqueOutput = applyTemperatureScaling(torqueOutput);  // Apply temperature scaling
             motor_->move(torqueOutput);
         }
+        
+        // Update last item index for next iteration
+        last_item_index_ = current_item_index_;
         
         vTaskDelayUntil(&lastWakeTime, frequency);
     }
@@ -695,6 +728,76 @@ void SimpleFOCMotorService::resetTemperatureStatus() {
     current_temp_status_ = TEMP_NORMAL;
     current_temperature_ = 25.0f;
     ESP_LOGI(TAG, "Temperature status manually reset to normal");
+}
+
+// ---- Event callback methods ----
+
+void SimpleFOCMotorService::setAngleChangeCallback(AngleChangeCallback callback) {
+    angle_change_callback_ = callback;
+}
+
+void SimpleFOCMotorService::setDetentReachedCallback(DetentReachedCallback callback) {
+    detent_reached_callback_ = callback;
+}
+
+void SimpleFOCMotorService::setSnapPointReachedCallback(SnapPointReachedCallback callback) {
+    snap_point_reached_callback_ = callback;
+}
+
+void SimpleFOCMotorService::setEndStopReachedCallback(EndStopReachedCallback callback) {
+    end_stop_reached_callback_ = callback;
+}
+
+void SimpleFOCMotorService::generateEvents(LoopValues values) {
+    // Use the already jitter-compensated values from getLoopValues()
+    // These values are already filtered: actualAngle only changes when velocity > 10°/s OR angle change > 0.3°
+    static uint32_t last_angle_event_time = 0;
+    static float last_angle = 0.0f;
+    static float last_global_angle = 0.0f;
+    uint32_t current_time = esp_timer_get_time() / 1000; // Convert to milliseconds
+
+    float currentAngle = roundf(values.angle * 10.0f) / 10.0f;
+    float currentGlobalAngle = roundf(values.globalAngle * 10.0f) / 10.0f;
+    float error = 0.3f;
+    
+    // Check if the already-filtered values have changed and throttle to every 50ms
+    bool values_changed = abs(currentAngle - last_angle) > error || abs(currentGlobalAngle - last_global_angle) > error;
+    
+    if (values_changed && (current_time - last_angle_event_time > 50)) {
+        if (angle_change_callback_) {
+            float angle_past_item = getDistanceFromCenterOfClosestHapticItem(values);
+            angle_change_callback_(values.angle, values.globalAngle, current_item_index_, 
+                                 last_item_index_, static_cast<int32_t>(values.direction), angle_past_item);
+        }
+        last_angle_event_time = current_time;
+        last_angle = currentAngle;
+        last_global_angle = currentGlobalAngle;
+    }
+    
+    // Generate detent/snap/end stop events when item index changes
+    if (current_item_index_ != last_item_index_ && last_item_index_ != -1) {
+        float angle_past_item = getDistanceFromCenterOfClosestHapticItem(values);
+        
+        if (isOutOfBounds(values)) {
+            // End stop reached
+            if (end_stop_reached_callback_) {
+                end_stop_reached_callback_(values.angle, values.globalAngle, current_item_index_,
+                                         last_item_index_, static_cast<int32_t>(values.direction), angle_past_item);
+            }
+        } else if (snapDetents_) {
+            // Snap point reached
+            if (snap_point_reached_callback_) {
+                snap_point_reached_callback_(values.angle, values.globalAngle, current_item_index_,
+                                           last_item_index_, static_cast<int32_t>(values.direction), angle_past_item);
+            }
+    } else {
+            // Detent reached
+            if (detent_reached_callback_) {
+                detent_reached_callback_(values.angle, values.globalAngle, current_item_index_,
+                                       last_item_index_, static_cast<int32_t>(values.direction), angle_past_item);
+            }
+        }
+    }
 }
 
 bool SimpleFOCMotorService::setHaptics(Haptics haptics) {

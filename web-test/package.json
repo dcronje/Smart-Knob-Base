@@ -1,0 +1,24 @@
+{
+  "name": "smart-knob-web-test",
+  "version": "1.0.0",
+  "description": "Node.js test application for SmartKnob Protocol Buffer communication",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js",
+    "generate-proto": "protoc --js_out=import_style=commonjs,binary:./generated smartknob.proto"
+  },
+  "dependencies": {
+    "serialport": "^12.0.0",
+    "protobufjs": "^7.2.5",
+    "commander": "^11.1.0",
+    "chalk": "^5.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0"
+  },
+  "keywords": ["smartknob", "protocol-buffers", "uart", "esp32"],
+  "author": "SmartKnob Team",
+  "license": "MIT"
+}
