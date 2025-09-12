@@ -1,4 +1,5 @@
 #include "simplefoc_motor_service.h"
+#include "event_dispatcher_service.h"
 #include "esp_timer.h"
 #include <functional>
 #include <cmath>
@@ -105,47 +106,64 @@ esp_err_t SimpleFOCMotorService::initialize() {
     // Set pole pairs before FOC init (like Scott's working code)
     motor_->pole_pairs = cfg_.pole_pairs;
 
-         // Calibration logic: hardcoded values or auto-calibration
-     int foc_result = 0;
-     
-     if (USE_HARDCODED_CALIBRATION) {
-         // Use hardcoded calibration values
-         ESP_LOGI(TAG, "Using hardcoded calibration values...");
-         motor_->pole_pairs = HARDCODED_POLE_PAIRS;
-         foc_result = motor_->initFOC(HARDCODED_ZERO_ELECTRICAL_OFFSET, 
+    initialized_ = true;
+    ESP_LOGI(TAG, "SimpleFOC motor service initialized successfully");
+    
+    return ESP_OK;
+}
+
+esp_err_t SimpleFOCMotorService::startService() {
+    // Calibration logic: hardcoded values or auto-calibration
+    int foc_result = 0;
+    
+    if (USE_HARDCODED_CALIBRATION) {
+        // Use hardcoded calibration values
+        ESP_LOGI(TAG, "Using hardcoded calibration values...");
+        motor_->pole_pairs = HARDCODED_POLE_PAIRS;
+        foc_result = motor_->initFOC(HARDCODED_ZERO_ELECTRICAL_OFFSET, 
                                     HARDCODED_DIRECTION_CW ? Direction::CW : Direction::CCW);
-         if (foc_result == 1) {
-             ESP_LOGI(TAG, "FOC OK (hardcoded): zero_elec=%.3f dir=%s",
-                      motor_->zero_electric_angle,
-                      (motor_->sensor_direction == Direction::CW ? "CW" : "CCW"));
-         } else {
-             ESP_LOGW(TAG, "Hardcoded calibration failed, falling back to auto-calibration");
-         }
-     }
-     
-     // If hardcoded failed or not enabled, try auto-calibration
-     if (foc_result != 1) {
-         ESP_LOGI(TAG, "Initializing FOC with SimpleFOC auto-calibration...");
-         ESP_LOGI(TAG, "Motor may move slightly during calibration - this is normal");
-         
-         // Let SimpleFOC automatically determine electrical offset and direction
-         foc_result = motor_->initFOC();  // No parameters = auto-calibration
-         
-         if (foc_result != 1) {
-             ESP_LOGE(TAG, "FOC auto-calibration failed: %d", foc_result);
-             ESP_LOGE(TAG, "Trying manual calibration with common values...");
-             
-             // Fallback: try common working values
-             float electrical_offset = 0.0f;      // Start with 0 offset
-             Direction motor_direction = Direction::CW;
-             foc_result = motor_->initFOC(electrical_offset, motor_direction);
-             
-             if (foc_result != 1) {
-                 ESP_LOGE(TAG, "Manual FOC initialization also failed: %d", foc_result);
-                 return ESP_ERR_INVALID_STATE;
-             }
-         }
-     }
+        if (foc_result == 1) {
+            ESP_LOGI(TAG, "FOC OK (hardcoded): zero_elec=%.3f dir=%s",
+                        motor_->zero_electric_angle,
+                        (motor_->sensor_direction == Direction::CW ? "CW" : "CCW"));
+        } else {
+            ESP_LOGW(TAG, "Hardcoded calibration failed, falling back to auto-calibration");
+        }
+    }
+    
+    // If hardcoded failed or not enabled, try auto-calibration
+    if (foc_result != 1) {
+        ESP_LOGI(TAG, "Initializing FOC with SimpleFOC auto-calibration...");
+        ESP_LOGI(TAG, "Motor may move slightly during calibration - this is normal");
+        
+        // Send calibration started event
+        EventDispatcherService::sendMotorCalibrationEvent(0, 10); // State 0 = started, 10% progress
+        
+        // Let SimpleFOC automatically determine electrical offset and direction
+        EventDispatcherService::sendMotorCalibrationEvent(1, 50); // State 1 = in progress, 50% progress
+        foc_result = motor_->initFOC();  // No parameters = auto-calibration
+        
+        if (foc_result != 1) {
+            ESP_LOGE(TAG, "FOC auto-calibration failed: %d", foc_result);
+            ESP_LOGE(TAG, "Trying manual calibration with common values...");
+            
+            EventDispatcherService::sendMotorCalibrationEvent(2, 75); // State 2 = fallback, 75% progress
+            
+            // Fallback: try common working values
+            float electrical_offset = 0.0f;      // Start with 0 offset
+            Direction motor_direction = Direction::CW;
+            foc_result = motor_->initFOC(electrical_offset, motor_direction);
+            
+            if (foc_result != 1) {
+                ESP_LOGE(TAG, "Manual FOC initialization also failed: %d", foc_result);
+                EventDispatcherService::sendMotorCalibrationEvent(3, 100, "FOC initialization failed"); // State 3 = failed
+                return ESP_ERR_INVALID_STATE;
+            }
+        }
+        
+        // Send calibration completed event
+        EventDispatcherService::sendMotorCalibrationEvent(4, 100); // State 4 = completed, 100% progress
+    }
     
     // Log the successful values
     ESP_LOGI(TAG, "FOC initialization successful!");
@@ -162,8 +180,10 @@ esp_err_t SimpleFOCMotorService::initialize() {
     ESP_LOGI(TAG, "Testing motor wiring with startup kick...");
     ESP_LOGI(TAG, "Before kick: target=%.3f, voltage_limit=%.2f", motor_->target, motor_->voltage_limit);
     
-    float sensorAngleRad = sensor_->getSensorAngle();  // ✅ This is the mechanical angle!
-    float startAngle = this->radToDeg(sensorAngleRad);
+    // Send sensor test started event
+    EventDispatcherService::sendSensorTestEvent(0, false); // State 0 = started
+    
+    float startAngle = this->getSensorAngle(sensor_);
     
     motor_->move(2.0f);  // Apply 2V forward
     ESP_LOGI(TAG, "After move(2.0): target=%.3f", motor_->target);
@@ -171,8 +191,7 @@ esp_err_t SimpleFOCMotorService::initialize() {
     motor_->loopFOC();
     ESP_LOGI(TAG, "Forward kick: target=%.3f", motor_->target);
 
-    sensorAngleRad = sensor_->getSensorAngle();  // ✅ This is the mechanical angle!
-    float midAngle = this->radToDeg(sensorAngleRad);
+    float midAngle = this->getSensorAngle(sensor_);
     
     motor_->move(-2.0f); // Apply 2V reverse
     ESP_LOGI(TAG, "After move(-2.0): target=%.3f", motor_->target);
@@ -180,28 +199,21 @@ esp_err_t SimpleFOCMotorService::initialize() {
     motor_->loopFOC();
     ESP_LOGI(TAG, "Reverse kick: target=%.3f", motor_->target);
 
-    sensorAngleRad = sensor_->getSensorAngle();  // ✅ This is the mechanical angle!
-    float endAngle = this->radToDeg(sensorAngleRad);
+    float endAngle = this->getSensorAngle(sensor_);
 
     if (startAngle == midAngle || midAngle == endAngle) {
         ESP_LOGE(TAG, "Sensor angle test failed: startAngle=%.3f, midAngle=%.3f, endAngle=%.3f", startAngle, midAngle, endAngle);
+        EventDispatcherService::sendSensorTestEvent(2, false, "Sensor angle test failed"); // State 2 = failed
         return ESP_ERR_INVALID_STATE;
     } else {
         ESP_LOGI(TAG, "Sensor angle test passed: startAngle=%.3f, midAngle=%.3f, endAngle=%.3f", startAngle, midAngle, endAngle);
+        EventDispatcherService::sendSensorTestEvent(1, true); // State 1 = passed, sensor working
     }
     
     motor_->move(0.0f);  // Stop
     ESP_LOGI(TAG, "After move(0.0): target=%.3f", motor_->target);
     motor_->loopFOC();
     ESP_LOGI(TAG, "Motor kick test completed, target=%.3f", motor_->target);
-
-    initialized_ = true;
-    ESP_LOGI(TAG, "SimpleFOC motor service initialized successfully");
-    
-    return ESP_OK;
-}
-
-esp_err_t SimpleFOCMotorService::startService() {
     return start(10, 0);  // High priority 10, core 0 for time-critical motor control
 }
 
@@ -284,11 +296,15 @@ void SimpleFOCMotorService::spawn_task(UBaseType_t prio, BaseType_t core) {
     }
 }
 
+float SimpleFOCMotorService::getSensorAngle(MT6701* sensor) {
+    float sensorAngleRad = sensor->getSensorAngle();
+    return this->radToDeg(-sensorAngleRad);
+}
+
 LoopValues SimpleFOCMotorService::getLoopValues(BLDCMotor* motor, MT6701* sensor) {
-    float sensorAngleRad = sensor->getSensorAngle();  // ✅ This is the mechanical angle!
         
     // Convert to degrees and apply offset immediately
-    float currentAngle = this->radToDeg(sensorAngleRad) + offsetAngle_;
+    float currentAngle = this->getSensorAngle(sensor) + offsetAngle_;
     
     // Normalize to [0, 360) - only once!
     while (currentAngle < 0.0f) currentAngle += 360.0f;
@@ -1055,8 +1071,7 @@ float SimpleFOCMotorService::getOffsetAngle() const {
 float SimpleFOCMotorService::getRawAngle() const {
     if (!sensor_) return 0.0f;
     
-    float sensorAngleRad = sensor_->getSensorAngle();
-    float rawAngleDeg = sensorAngleRad * 180.0f / M_PI;  // Direct conversion to avoid const issue
+    float rawAngleDeg = const_cast<SimpleFOCMotorService*>(this)->getSensorAngle(sensor_);  // Direct conversion to avoid const issue
     
     // Normalize to [0, 360)
     while (rawAngleDeg < 0.0f) rawAngleDeg += 360.0f;

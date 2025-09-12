@@ -138,27 +138,17 @@ extern "C" void app_main(void) {
         return;
     }
     
-    // ===== STEP 5: Start all services =====
+    // ===== STEP 5: Start services in correct order =====
     ESP_LOGI(TAG, "Starting services...");
     
+    // Start UART service first (needed for communication)
     ret = uart_service->startService();
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to start UART service: %s", esp_err_to_name(ret));
         return;
     }
     
-    ret = motor_service->startService();
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to start motor service: %s", esp_err_to_name(ret));
-        return;
-    }
-    
-    ret = temp_service->startService();
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to start temperature service: %s", esp_err_to_name(ret));
-        return;
-    }
-    
+    // Start event dispatcher second (needed to handle motor events)
     ret = event_dispatcher->startService();
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to start event dispatcher: %s", esp_err_to_name(ret));
@@ -216,6 +206,20 @@ extern "C" void app_main(void) {
                  event.color_red, event.color_green, event.color_blue, event.duration_ms);
         // TODO: Implement light event (brief flash)
     });
+
+    // Start motor service third (generates events that need dispatcher)
+    ret = motor_service->startService();
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to start motor service: %s", esp_err_to_name(ret));
+        return;
+    }
+    
+    // Start temperature service last
+    ret = temp_service->startService();
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to start temperature service: %s", esp_err_to_name(ret));
+        return;
+    }
     
     // ===== STEP 7: Configure motor with initial haptics =====
     ESP_LOGI(TAG, "Configuring motor with initial haptics...");
@@ -232,12 +236,14 @@ extern "C" void app_main(void) {
     motor_service->setHaptics(haptics);
     
     // ===== STEP 8: Send system startup event =====
+    ESP_LOGI(TAG, "🚀 Sending SystemStartupEvent...");
     PB_SystemStartupEvent startup_event = PB_SystemStartupEvent_init_zero;
     startup_event.system_ready = true;
     startup_event.motor_initialized = true;
     startup_event.sensor_initialized = true;
     startup_event.temperature_sensor_ready = true;
     uart_service->sendSystemStartupEvent(startup_event);
+    ESP_LOGI(TAG, "✅ SystemStartupEvent sent successfully");
     
     // ===== STEP 9: Create LED status task =====
     xTaskCreatePinnedToCore(

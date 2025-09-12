@@ -46,5 +46,10 @@ private:
     
     // Helper methods
     static EventDispatcherService* getInstance();
+    
+public:
+    // Motor calibration and sensor test event methods (public for motor service to call)
+    static void sendMotorCalibrationEvent(uint32_t state, uint32_t progress, const char* error_message = nullptr);
+    static void sendSensorTestEvent(uint32_t state, bool sensor_working, const char* error_message = nullptr);
     static EventDispatcherService* instance_;
 };

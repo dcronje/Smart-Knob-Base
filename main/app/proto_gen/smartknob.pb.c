@@ -78,4 +78,7 @@ PB_BIND(PB_TemperatureChangeEvent, PB_TemperatureChangeEvent, AUTO)
 PB_BIND(PB_TMCStatusEvent, PB_TMCStatusEvent, AUTO)
 
 
+PB_BIND(PB_HapticsConfiguredEvent, PB_HapticsConfiguredEvent, AUTO)
+
+
 

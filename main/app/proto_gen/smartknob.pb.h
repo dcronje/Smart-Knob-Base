@@ -179,6 +179,7 @@ typedef struct _PB_PersistentConfiguration {
 
 /* Incoming configuration messages */
 typedef struct _PB_HapticsConfig {
+    char config_id[11]; /* 10-character configuration identifier */
     float angle;
     bool has_detent_count;
     int32_t detent_count;
@@ -241,6 +242,7 @@ typedef struct _PB_ToSmartknob {
 
 /* Outgoing event messages */
 typedef struct _PB_AngleChangeEvent {
+    char config_id[11]; /* Current haptics config ID */
     float angle; /* Current angle */
     float global_angle; /* Global angle (multi-rotation) */
     uint8_t event_type; /* EventType enum */
@@ -251,6 +253,7 @@ typedef struct _PB_AngleChangeEvent {
 } PB_AngleChangeEvent;
 
 typedef struct _PB_DetentReachedEvent {
+    char config_id[11]; /* Current haptics config ID */
     float angle;
     float global_angle;
     int32_t item_index;
@@ -260,6 +263,7 @@ typedef struct _PB_DetentReachedEvent {
 } PB_DetentReachedEvent;
 
 typedef struct _PB_SnapPointReachedEvent {
+    char config_id[11]; /* Current haptics config ID */
     float angle;
     float global_angle;
     int32_t item_index;
@@ -269,6 +273,7 @@ typedef struct _PB_SnapPointReachedEvent {
 } PB_SnapPointReachedEvent;
 
 typedef struct _PB_EndStopReachedEvent {
+    char config_id[11]; /* Current haptics config ID */
     float angle;
     float global_angle;
     int32_t item_index;
@@ -306,6 +311,16 @@ typedef struct _PB_TMCStatusEvent {
     uint8_t fault_code; /* Fault code if status is FAULT */
 } PB_TMCStatusEvent;
 
+typedef struct _PB_HapticsConfiguredEvent {
+    char config_id[11]; /* 10-character configuration identifier */
+    float angle; /* Starting angle */
+    uint32_t detent_count; /* Number of detents */
+    float strength; /* Haptic strength */
+    bool snap_detents; /* Snap detents enabled */
+    float first_end_stop; /* First end stop angle (if set) */
+    float second_end_stop; /* Second end stop angle (if set) */
+} PB_HapticsConfiguredEvent;
+
 /* Message FROM the SmartKnob to the host */
 typedef struct _PB_FromSmartKnob {
     uint8_t protocol_version;
@@ -324,6 +339,7 @@ typedef struct _PB_FromSmartKnob {
         PB_SensorTestEvent sensor_test_event;
         PB_TemperatureChangeEvent temperature_change_event;
         PB_TMCStatusEvent tmc_status_event;
+        PB_HapticsConfiguredEvent haptics_configured_event;
     } payload;
 } PB_FromSmartKnob;
 
@@ -343,20 +359,21 @@ extern "C" {
 #define PB_PersistentConfiguration_init_default  {0, false, PB_MotorCalibration_init_default, false, PB_StrainCalibration_init_default}
 #define PB_MotorCalibration_init_default         {0, 0, 0, 0}
 #define PB_StrainCalibration_init_default        {0, 0}
-#define PB_HapticsConfig_init_default            {0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
+#define PB_HapticsConfig_init_default            {"", 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define PB_LightingConfig_init_default           {0, 0, 0, 0, 0, 0}
 #define PB_TemperatureConfig_init_default        {0, 0, 0}
 #define PB_HapticEvent_init_default              {0, 0}
 #define PB_LightEvent_init_default               {0, 0, 0, 0}
-#define PB_AngleChangeEvent_init_default         {0, 0, 0, 0, 0, 0, 0}
-#define PB_DetentReachedEvent_init_default       {0, 0, 0, 0, 0, 0}
-#define PB_SnapPointReachedEvent_init_default    {0, 0, 0, 0, 0, 0}
-#define PB_EndStopReachedEvent_init_default      {0, 0, 0, 0, 0, 0}
+#define PB_AngleChangeEvent_init_default         {"", 0, 0, 0, 0, 0, 0, 0}
+#define PB_DetentReachedEvent_init_default       {"", 0, 0, 0, 0, 0, 0}
+#define PB_SnapPointReachedEvent_init_default    {"", 0, 0, 0, 0, 0, 0}
+#define PB_EndStopReachedEvent_init_default      {"", 0, 0, 0, 0, 0, 0}
 #define PB_SystemStartupEvent_init_default       {0, 0, 0, 0}
 #define PB_MotorCalibrationEvent_init_default    {0, 0, ""}
 #define PB_SensorTestEvent_init_default          {0, 0, ""}
 #define PB_TemperatureChangeEvent_init_default   {0, 0}
 #define PB_TMCStatusEvent_init_default           {0, 0}
+#define PB_HapticsConfiguredEvent_init_default   {"", 0, 0, 0, 0, 0, 0}
 #define PB_FromSmartKnob_init_zero               {0, 0, {PB_Ack_init_zero}}
 #define PB_ToSmartknob_init_zero                 {0, 0, 0, {PB_RequestState_init_zero}}
 #define PB_Ack_init_zero                         {0}
@@ -367,20 +384,21 @@ extern "C" {
 #define PB_PersistentConfiguration_init_zero     {0, false, PB_MotorCalibration_init_zero, false, PB_StrainCalibration_init_zero}
 #define PB_MotorCalibration_init_zero            {0, 0, 0, 0}
 #define PB_StrainCalibration_init_zero           {0, 0}
-#define PB_HapticsConfig_init_zero               {0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
+#define PB_HapticsConfig_init_zero               {"", 0, false, 0, false, 0, false, 0, false, 0, false, 0, false, 0}
 #define PB_LightingConfig_init_zero              {0, 0, 0, 0, 0, 0}
 #define PB_TemperatureConfig_init_zero           {0, 0, 0}
 #define PB_HapticEvent_init_zero                 {0, 0}
 #define PB_LightEvent_init_zero                  {0, 0, 0, 0}
-#define PB_AngleChangeEvent_init_zero            {0, 0, 0, 0, 0, 0, 0}
-#define PB_DetentReachedEvent_init_zero          {0, 0, 0, 0, 0, 0}
-#define PB_SnapPointReachedEvent_init_zero       {0, 0, 0, 0, 0, 0}
-#define PB_EndStopReachedEvent_init_zero         {0, 0, 0, 0, 0, 0}
+#define PB_AngleChangeEvent_init_zero            {"", 0, 0, 0, 0, 0, 0, 0}
+#define PB_DetentReachedEvent_init_zero          {"", 0, 0, 0, 0, 0, 0}
+#define PB_SnapPointReachedEvent_init_zero       {"", 0, 0, 0, 0, 0, 0}
+#define PB_EndStopReachedEvent_init_zero         {"", 0, 0, 0, 0, 0, 0}
 #define PB_SystemStartupEvent_init_zero          {0, 0, 0, 0}
 #define PB_MotorCalibrationEvent_init_zero       {0, 0, ""}
 #define PB_SensorTestEvent_init_zero             {0, 0, ""}
 #define PB_TemperatureChangeEvent_init_zero      {0, 0}
 #define PB_TMCStatusEvent_init_zero              {0, 0}
+#define PB_HapticsConfiguredEvent_init_zero      {"", 0, 0, 0, 0, 0, 0}
 
 /* Field tags (for use in manual encoding/decoding) */
 #define PB_Ack_nonce_tag                         1
@@ -411,13 +429,14 @@ extern "C" {
 #define PB_PersistentConfiguration_version_tag   1
 #define PB_PersistentConfiguration_motor_tag     2
 #define PB_PersistentConfiguration_strain_tag    3
-#define PB_HapticsConfig_angle_tag               1
-#define PB_HapticsConfig_detent_count_tag        2
-#define PB_HapticsConfig_snap_detents_tag        3
-#define PB_HapticsConfig_strength_tag            4
-#define PB_HapticsConfig_first_end_stop_tag      5
-#define PB_HapticsConfig_second_end_stop_tag     6
-#define PB_HapticsConfig_global_angle_revolutions_offset_tag 7
+#define PB_HapticsConfig_config_id_tag           1
+#define PB_HapticsConfig_angle_tag               2
+#define PB_HapticsConfig_detent_count_tag        3
+#define PB_HapticsConfig_snap_detents_tag        4
+#define PB_HapticsConfig_strength_tag            5
+#define PB_HapticsConfig_first_end_stop_tag      6
+#define PB_HapticsConfig_second_end_stop_tag     7
+#define PB_HapticsConfig_global_angle_revolutions_offset_tag 8
 #define PB_LightingConfig_mode_tag               1
 #define PB_LightingConfig_red_tag                2
 #define PB_LightingConfig_green_tag              3
@@ -442,31 +461,35 @@ extern "C" {
 #define PB_ToSmartknob_temperature_config_tag    7
 #define PB_ToSmartknob_haptic_event_tag          8
 #define PB_ToSmartknob_light_event_tag           9
-#define PB_AngleChangeEvent_angle_tag            1
-#define PB_AngleChangeEvent_global_angle_tag     2
-#define PB_AngleChangeEvent_event_type_tag       3
-#define PB_AngleChangeEvent_item_index_tag       4
-#define PB_AngleChangeEvent_prev_item_index_tag  5
-#define PB_AngleChangeEvent_rotation_direction_tag 6
-#define PB_AngleChangeEvent_angle_past_item_tag  7
-#define PB_DetentReachedEvent_angle_tag          1
-#define PB_DetentReachedEvent_global_angle_tag   2
-#define PB_DetentReachedEvent_item_index_tag     3
-#define PB_DetentReachedEvent_prev_item_index_tag 4
-#define PB_DetentReachedEvent_rotation_direction_tag 5
-#define PB_DetentReachedEvent_angle_past_item_tag 6
-#define PB_SnapPointReachedEvent_angle_tag       1
-#define PB_SnapPointReachedEvent_global_angle_tag 2
-#define PB_SnapPointReachedEvent_item_index_tag  3
-#define PB_SnapPointReachedEvent_prev_item_index_tag 4
-#define PB_SnapPointReachedEvent_rotation_direction_tag 5
-#define PB_SnapPointReachedEvent_angle_past_item_tag 6
-#define PB_EndStopReachedEvent_angle_tag         1
-#define PB_EndStopReachedEvent_global_angle_tag  2
-#define PB_EndStopReachedEvent_item_index_tag    3
-#define PB_EndStopReachedEvent_prev_item_index_tag 4
-#define PB_EndStopReachedEvent_rotation_direction_tag 5
-#define PB_EndStopReachedEvent_angle_past_item_tag 6
+#define PB_AngleChangeEvent_config_id_tag        1
+#define PB_AngleChangeEvent_angle_tag            2
+#define PB_AngleChangeEvent_global_angle_tag     3
+#define PB_AngleChangeEvent_event_type_tag       4
+#define PB_AngleChangeEvent_item_index_tag       5
+#define PB_AngleChangeEvent_prev_item_index_tag  6
+#define PB_AngleChangeEvent_rotation_direction_tag 7
+#define PB_AngleChangeEvent_angle_past_item_tag  8
+#define PB_DetentReachedEvent_config_id_tag      1
+#define PB_DetentReachedEvent_angle_tag          2
+#define PB_DetentReachedEvent_global_angle_tag   3
+#define PB_DetentReachedEvent_item_index_tag     4
+#define PB_DetentReachedEvent_prev_item_index_tag 5
+#define PB_DetentReachedEvent_rotation_direction_tag 6
+#define PB_DetentReachedEvent_angle_past_item_tag 7
+#define PB_SnapPointReachedEvent_config_id_tag   1
+#define PB_SnapPointReachedEvent_angle_tag       2
+#define PB_SnapPointReachedEvent_global_angle_tag 3
+#define PB_SnapPointReachedEvent_item_index_tag  4
+#define PB_SnapPointReachedEvent_prev_item_index_tag 5
+#define PB_SnapPointReachedEvent_rotation_direction_tag 6
+#define PB_SnapPointReachedEvent_angle_past_item_tag 7
+#define PB_EndStopReachedEvent_config_id_tag     1
+#define PB_EndStopReachedEvent_angle_tag         2
+#define PB_EndStopReachedEvent_global_angle_tag  3
+#define PB_EndStopReachedEvent_item_index_tag    4
+#define PB_EndStopReachedEvent_prev_item_index_tag 5
+#define PB_EndStopReachedEvent_rotation_direction_tag 6
+#define PB_EndStopReachedEvent_angle_past_item_tag 7
 #define PB_SystemStartupEvent_system_ready_tag   1
 #define PB_SystemStartupEvent_motor_initialized_tag 2
 #define PB_SystemStartupEvent_sensor_initialized_tag 3
@@ -481,6 +504,13 @@ extern "C" {
 #define PB_TemperatureChangeEvent_state_tag      2
 #define PB_TMCStatusEvent_status_tag             1
 #define PB_TMCStatusEvent_fault_code_tag         2
+#define PB_HapticsConfiguredEvent_config_id_tag  1
+#define PB_HapticsConfiguredEvent_angle_tag      2
+#define PB_HapticsConfiguredEvent_detent_count_tag 3
+#define PB_HapticsConfiguredEvent_strength_tag   4
+#define PB_HapticsConfiguredEvent_snap_detents_tag 5
+#define PB_HapticsConfiguredEvent_first_end_stop_tag 6
+#define PB_HapticsConfiguredEvent_second_end_stop_tag 7
 #define PB_FromSmartKnob_protocol_version_tag    1
 #define PB_FromSmartKnob_ack_tag                 2
 #define PB_FromSmartKnob_log_tag                 3
@@ -494,6 +524,7 @@ extern "C" {
 #define PB_FromSmartKnob_sensor_test_event_tag   11
 #define PB_FromSmartKnob_temperature_change_event_tag 12
 #define PB_FromSmartKnob_tmc_status_event_tag    13
+#define PB_FromSmartKnob_haptics_configured_event_tag 14
 
 /* Struct field encoding specification for nanopb */
 #define PB_FromSmartKnob_FIELDLIST(X, a) \
@@ -509,7 +540,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (payload,system_startup_event,payload.system_
 X(a, STATIC,   ONEOF,    MESSAGE,  (payload,motor_calibration_event,payload.motor_calibration_event),  10) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (payload,sensor_test_event,payload.sensor_test_event),  11) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (payload,temperature_change_event,payload.temperature_change_event),  12) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (payload,tmc_status_event,payload.tmc_status_event),  13)
+X(a, STATIC,   ONEOF,    MESSAGE,  (payload,tmc_status_event,payload.tmc_status_event),  13) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (payload,haptics_configured_event,payload.haptics_configured_event),  14)
 #define PB_FromSmartKnob_CALLBACK NULL
 #define PB_FromSmartKnob_DEFAULT NULL
 #define PB_FromSmartKnob_payload_ack_MSGTYPE PB_Ack
@@ -524,6 +556,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (payload,tmc_status_event,payload.tmc_status_
 #define PB_FromSmartKnob_payload_sensor_test_event_MSGTYPE PB_SensorTestEvent
 #define PB_FromSmartKnob_payload_temperature_change_event_MSGTYPE PB_TemperatureChangeEvent
 #define PB_FromSmartKnob_payload_tmc_status_event_MSGTYPE PB_TMCStatusEvent
+#define PB_FromSmartKnob_payload_haptics_configured_event_MSGTYPE PB_HapticsConfiguredEvent
 
 #define PB_ToSmartknob_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT32,   protocol_version,   1) \
@@ -610,13 +643,14 @@ X(a, STATIC,   SINGULAR, INT32,    press_delta,       2)
 #define PB_StrainCalibration_DEFAULT NULL
 
 #define PB_HapticsConfig_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, FLOAT,    angle,             1) \
-X(a, STATIC,   OPTIONAL, INT32,    detent_count,      2) \
-X(a, STATIC,   OPTIONAL, BOOL,     snap_detents,      3) \
-X(a, STATIC,   OPTIONAL, FLOAT,    strength,          4) \
-X(a, STATIC,   OPTIONAL, FLOAT,    first_end_stop,    5) \
-X(a, STATIC,   OPTIONAL, FLOAT,    second_end_stop,   6) \
-X(a, STATIC,   OPTIONAL, INT32,    global_angle_revolutions_offset,   7)
+X(a, STATIC,   SINGULAR, STRING,   config_id,         1) \
+X(a, STATIC,   SINGULAR, FLOAT,    angle,             2) \
+X(a, STATIC,   OPTIONAL, INT32,    detent_count,      3) \
+X(a, STATIC,   OPTIONAL, BOOL,     snap_detents,      4) \
+X(a, STATIC,   OPTIONAL, FLOAT,    strength,          5) \
+X(a, STATIC,   OPTIONAL, FLOAT,    first_end_stop,    6) \
+X(a, STATIC,   OPTIONAL, FLOAT,    second_end_stop,   7) \
+X(a, STATIC,   OPTIONAL, INT32,    global_angle_revolutions_offset,   8)
 #define PB_HapticsConfig_CALLBACK NULL
 #define PB_HapticsConfig_DEFAULT NULL
 
@@ -652,43 +686,47 @@ X(a, STATIC,   SINGULAR, UINT32,   duration_ms,       4)
 #define PB_LightEvent_DEFAULT NULL
 
 #define PB_AngleChangeEvent_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, FLOAT,    angle,             1) \
-X(a, STATIC,   SINGULAR, FLOAT,    global_angle,      2) \
-X(a, STATIC,   SINGULAR, UINT32,   event_type,        3) \
-X(a, STATIC,   SINGULAR, INT32,    item_index,        4) \
-X(a, STATIC,   SINGULAR, INT32,    prev_item_index,   5) \
-X(a, STATIC,   SINGULAR, INT32,    rotation_direction,   6) \
-X(a, STATIC,   SINGULAR, FLOAT,    angle_past_item,   7)
+X(a, STATIC,   SINGULAR, STRING,   config_id,         1) \
+X(a, STATIC,   SINGULAR, FLOAT,    angle,             2) \
+X(a, STATIC,   SINGULAR, FLOAT,    global_angle,      3) \
+X(a, STATIC,   SINGULAR, UINT32,   event_type,        4) \
+X(a, STATIC,   SINGULAR, INT32,    item_index,        5) \
+X(a, STATIC,   SINGULAR, INT32,    prev_item_index,   6) \
+X(a, STATIC,   SINGULAR, INT32,    rotation_direction,   7) \
+X(a, STATIC,   SINGULAR, FLOAT,    angle_past_item,   8)
 #define PB_AngleChangeEvent_CALLBACK NULL
 #define PB_AngleChangeEvent_DEFAULT NULL
 
 #define PB_DetentReachedEvent_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, FLOAT,    angle,             1) \
-X(a, STATIC,   SINGULAR, FLOAT,    global_angle,      2) \
-X(a, STATIC,   SINGULAR, INT32,    item_index,        3) \
-X(a, STATIC,   SINGULAR, INT32,    prev_item_index,   4) \
-X(a, STATIC,   SINGULAR, INT32,    rotation_direction,   5) \
-X(a, STATIC,   SINGULAR, FLOAT,    angle_past_item,   6)
+X(a, STATIC,   SINGULAR, STRING,   config_id,         1) \
+X(a, STATIC,   SINGULAR, FLOAT,    angle,             2) \
+X(a, STATIC,   SINGULAR, FLOAT,    global_angle,      3) \
+X(a, STATIC,   SINGULAR, INT32,    item_index,        4) \
+X(a, STATIC,   SINGULAR, INT32,    prev_item_index,   5) \
+X(a, STATIC,   SINGULAR, INT32,    rotation_direction,   6) \
+X(a, STATIC,   SINGULAR, FLOAT,    angle_past_item,   7)
 #define PB_DetentReachedEvent_CALLBACK NULL
 #define PB_DetentReachedEvent_DEFAULT NULL
 
 #define PB_SnapPointReachedEvent_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, FLOAT,    angle,             1) \
-X(a, STATIC,   SINGULAR, FLOAT,    global_angle,      2) \
-X(a, STATIC,   SINGULAR, INT32,    item_index,        3) \
-X(a, STATIC,   SINGULAR, INT32,    prev_item_index,   4) \
-X(a, STATIC,   SINGULAR, INT32,    rotation_direction,   5) \
-X(a, STATIC,   SINGULAR, FLOAT,    angle_past_item,   6)
+X(a, STATIC,   SINGULAR, STRING,   config_id,         1) \
+X(a, STATIC,   SINGULAR, FLOAT,    angle,             2) \
+X(a, STATIC,   SINGULAR, FLOAT,    global_angle,      3) \
+X(a, STATIC,   SINGULAR, INT32,    item_index,        4) \
+X(a, STATIC,   SINGULAR, INT32,    prev_item_index,   5) \
+X(a, STATIC,   SINGULAR, INT32,    rotation_direction,   6) \
+X(a, STATIC,   SINGULAR, FLOAT,    angle_past_item,   7)
 #define PB_SnapPointReachedEvent_CALLBACK NULL
 #define PB_SnapPointReachedEvent_DEFAULT NULL
 
 #define PB_EndStopReachedEvent_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, FLOAT,    angle,             1) \
-X(a, STATIC,   SINGULAR, FLOAT,    global_angle,      2) \
-X(a, STATIC,   SINGULAR, INT32,    item_index,        3) \
-X(a, STATIC,   SINGULAR, INT32,    prev_item_index,   4) \
-X(a, STATIC,   SINGULAR, INT32,    rotation_direction,   5) \
-X(a, STATIC,   SINGULAR, FLOAT,    angle_past_item,   6)
+X(a, STATIC,   SINGULAR, STRING,   config_id,         1) \
+X(a, STATIC,   SINGULAR, FLOAT,    angle,             2) \
+X(a, STATIC,   SINGULAR, FLOAT,    global_angle,      3) \
+X(a, STATIC,   SINGULAR, INT32,    item_index,        4) \
+X(a, STATIC,   SINGULAR, INT32,    prev_item_index,   5) \
+X(a, STATIC,   SINGULAR, INT32,    rotation_direction,   6) \
+X(a, STATIC,   SINGULAR, FLOAT,    angle_past_item,   7)
 #define PB_EndStopReachedEvent_CALLBACK NULL
 #define PB_EndStopReachedEvent_DEFAULT NULL
 
@@ -726,6 +764,17 @@ X(a, STATIC,   SINGULAR, UINT32,   fault_code,        2)
 #define PB_TMCStatusEvent_CALLBACK NULL
 #define PB_TMCStatusEvent_DEFAULT NULL
 
+#define PB_HapticsConfiguredEvent_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, STRING,   config_id,         1) \
+X(a, STATIC,   SINGULAR, FLOAT,    angle,             2) \
+X(a, STATIC,   SINGULAR, UINT32,   detent_count,      3) \
+X(a, STATIC,   SINGULAR, FLOAT,    strength,          4) \
+X(a, STATIC,   SINGULAR, BOOL,     snap_detents,      5) \
+X(a, STATIC,   SINGULAR, FLOAT,    first_end_stop,    6) \
+X(a, STATIC,   SINGULAR, FLOAT,    second_end_stop,   7)
+#define PB_HapticsConfiguredEvent_CALLBACK NULL
+#define PB_HapticsConfiguredEvent_DEFAULT NULL
+
 extern const pb_msgdesc_t PB_FromSmartKnob_msg;
 extern const pb_msgdesc_t PB_ToSmartknob_msg;
 extern const pb_msgdesc_t PB_Ack_msg;
@@ -750,6 +799,7 @@ extern const pb_msgdesc_t PB_MotorCalibrationEvent_msg;
 extern const pb_msgdesc_t PB_SensorTestEvent_msg;
 extern const pb_msgdesc_t PB_TemperatureChangeEvent_msg;
 extern const pb_msgdesc_t PB_TMCStatusEvent_msg;
+extern const pb_msgdesc_t PB_HapticsConfiguredEvent_msg;
 
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
 #define PB_FromSmartKnob_fields &PB_FromSmartKnob_msg
@@ -776,15 +826,17 @@ extern const pb_msgdesc_t PB_TMCStatusEvent_msg;
 #define PB_SensorTestEvent_fields &PB_SensorTestEvent_msg
 #define PB_TemperatureChangeEvent_fields &PB_TemperatureChangeEvent_msg
 #define PB_TMCStatusEvent_fields &PB_TMCStatusEvent_msg
+#define PB_HapticsConfiguredEvent_fields &PB_HapticsConfiguredEvent_msg
 
 /* Maximum encoded size of messages (where known) */
 #define PB_Ack_size                              6
-#define PB_AngleChangeEvent_size                 51
-#define PB_DetentReachedEvent_size               48
-#define PB_EndStopReachedEvent_size              48
+#define PB_AngleChangeEvent_size                 63
+#define PB_DetentReachedEvent_size               60
+#define PB_EndStopReachedEvent_size              60
 #define PB_FromSmartKnob_size                    264
 #define PB_HapticEvent_size                      8
-#define PB_HapticsConfig_size                    44
+#define PB_HapticsConfig_size                    56
+#define PB_HapticsConfiguredEvent_size           40
 #define PB_LightEvent_size                       13
 #define PB_LightingConfig_size                   18
 #define PB_Log_size                              258
@@ -796,7 +848,7 @@ extern const pb_msgdesc_t PB_TMCStatusEvent_msg;
 #define PB_SensorTestEvent_size                  39
 #define PB_SmartKnobConfig_size                  184
 #define PB_SmartKnobState_size                   206
-#define PB_SnapPointReachedEvent_size            48
+#define PB_SnapPointReachedEvent_size            60
 #define PB_StrainCalibration_size                22
 #define PB_SystemStartupEvent_size               8
 #define PB_TMCStatusEvent_size                   6

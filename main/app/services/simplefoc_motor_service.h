@@ -185,5 +185,6 @@ private:
     float getTorqueValueForSnapPoints(LoopValues values);
     float getEndStopTorqueValue(LoopValues values);
     bool isOutOfBounds(LoopValues values);
+    float getSensorAngle(MT6701* sensor);
     
 };

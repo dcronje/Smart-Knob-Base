@@ -408,15 +408,37 @@ esp_err_t UartCommunicationService::sendEndStopReachedEvent(const PB_EndStopReac
 }
 
 esp_err_t UartCommunicationService::sendSystemStartupEvent(const PB_SystemStartupEvent& event) {
-    return encodeAndSendMessage(event, PB_FromSmartKnob_system_startup_event_tag);
+    ESP_LOGI(TAG, "📤 Sending SystemStartupEvent: ready=%d, motor=%d, sensor=%d, temp=%d", 
+             event.system_ready, event.motor_initialized, event.sensor_initialized, event.temperature_sensor_ready);
+    esp_err_t ret = encodeAndSendMessage(event, PB_FromSmartKnob_system_startup_event_tag);
+    if (ret == ESP_OK) {
+        ESP_LOGI(TAG, "✅ SystemStartupEvent sent successfully over UART");
+    } else {
+        ESP_LOGE(TAG, "❌ Failed to send SystemStartupEvent: %s", esp_err_to_name(ret));
+    }
+    return ret;
 }
 
 esp_err_t UartCommunicationService::sendMotorCalibrationEvent(const PB_MotorCalibrationEvent& event) {
-    return encodeAndSendMessage(event, PB_FromSmartKnob_motor_calibration_event_tag);
+    ESP_LOGI(TAG, "📤 Sending MotorCalibrationEvent: state=%d, progress=%d", event.state, event.progress);
+    esp_err_t ret = encodeAndSendMessage(event, PB_FromSmartKnob_motor_calibration_event_tag);
+    if (ret == ESP_OK) {
+        ESP_LOGI(TAG, "✅ MotorCalibrationEvent sent successfully over UART");
+    } else {
+        ESP_LOGE(TAG, "❌ Failed to send MotorCalibrationEvent: %s", esp_err_to_name(ret));
+    }
+    return ret;
 }
 
 esp_err_t UartCommunicationService::sendSensorTestEvent(const PB_SensorTestEvent& event) {
-    return encodeAndSendMessage(event, PB_FromSmartKnob_sensor_test_event_tag);
+    ESP_LOGI(TAG, "📤 Sending SensorTestEvent: state=%d, working=%d", event.state, event.sensor_working);
+    esp_err_t ret = encodeAndSendMessage(event, PB_FromSmartKnob_sensor_test_event_tag);
+    if (ret == ESP_OK) {
+        ESP_LOGI(TAG, "✅ SensorTestEvent sent successfully over UART");
+    } else {
+        ESP_LOGE(TAG, "❌ Failed to send SensorTestEvent: %s", esp_err_to_name(ret));
+    }
+    return ret;
 }
 
 esp_err_t UartCommunicationService::sendTemperatureChangeEvent(const PB_TemperatureChangeEvent& event) {

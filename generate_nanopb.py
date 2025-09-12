@@ -15,7 +15,7 @@ def main():
     project_root = script_dir
     
     # Paths
-    proto_file = project_root / "smart-knob" / "proto" / "smartknob.proto"
+    proto_file = project_root / "proto" / "smartknob.proto"
     output_dir = project_root / "main" / "app" / "proto_gen"
     
     # Create output directory
