@@ -820,6 +820,12 @@ bool SimpleFOCMotorService::setHaptics(Haptics haptics) {
     // ===== VALIDATION PHASE =====
     // Validate all inputs before setting any values
     
+    // Validate configId (must be 1-10 characters)
+    if (haptics.configId.empty() || haptics.configId.length() > 10) {
+        ESP_LOGE(TAG, "Invalid configId: '%s' (must be 1-10 characters)", haptics.configId.c_str());
+        return false;
+    }
+    
     // Validate angle (must be 0-360)
     if (haptics.angle < 0.0f || haptics.angle >= 360.0f) {
         ESP_LOGE(TAG, "Invalid angle: %.1f° (must be 0-360)", haptics.angle);
@@ -940,7 +946,11 @@ bool SimpleFOCMotorService::setHaptics(Haptics haptics) {
     // ===== APPLICATION PHASE =====
     // All validation passed, now apply the values
     
+    // Store the configuration ID
+    currentConfigId_ = haptics.configId;
+    
     ESP_LOGI(TAG, "Applying haptic configuration:");
+    ESP_LOGI(TAG, "  ConfigId: %s", currentConfigId_.c_str());
     ESP_LOGI(TAG, "  Angle: %.1f°", haptics.angle);
     ESP_LOGI(TAG, "  Revolutions offset: %s", hasRevolutionsOffset ? 
               std::to_string(revolutionsOffset).c_str() : "0");
@@ -1096,4 +1106,8 @@ void SimpleFOCMotorService::resetGlobalAngle() {
     globalAngle_ = 0.0f;
     globalAngleInitialized_ = false;
     ESP_LOGI(TAG, "Global angle reset to 0°");
+}
+
+std::string SimpleFOCMotorService::getCurrentConfigId() const {
+    return currentConfigId_;
 }

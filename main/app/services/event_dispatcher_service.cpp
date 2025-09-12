@@ -70,9 +70,11 @@ EventDispatcherService* EventDispatcherService::getInstance() {
 void EventDispatcherService::onAngleChange(float angle, float global_angle, int32_t item_index, 
                                           int32_t prev_item_index, int32_t rotation_direction, float angle_past_item) {
     EventDispatcherService* instance = getInstance();
-    if (!instance || !instance->uart_service_) return;
+    if (!instance || !instance->uart_service_ || !instance->motor_service_) return;
     
     PB_AngleChangeEvent event = PB_AngleChangeEvent_init_zero;
+    strncpy(event.config_id, instance->motor_service_->getCurrentConfigId().c_str(), sizeof(event.config_id) - 1);
+    event.config_id[sizeof(event.config_id) - 1] = '\0';  // Ensure null termination
     event.angle = angle;
     event.global_angle = global_angle;
     event.item_index = item_index;
@@ -86,9 +88,11 @@ void EventDispatcherService::onAngleChange(float angle, float global_angle, int3
 void EventDispatcherService::onDetentReached(float angle, float global_angle, int32_t item_index, 
                                             int32_t prev_item_index, int32_t rotation_direction, float angle_past_item) {
     EventDispatcherService* instance = getInstance();
-    if (!instance || !instance->uart_service_) return;
+    if (!instance || !instance->uart_service_ || !instance->motor_service_) return;
     
     PB_DetentReachedEvent event = PB_DetentReachedEvent_init_zero;
+    strncpy(event.config_id, instance->motor_service_->getCurrentConfigId().c_str(), sizeof(event.config_id) - 1);
+    event.config_id[sizeof(event.config_id) - 1] = '\0';  // Ensure null termination
     event.angle = angle;
     event.global_angle = global_angle;
     event.item_index = item_index;
@@ -102,9 +106,11 @@ void EventDispatcherService::onDetentReached(float angle, float global_angle, in
 void EventDispatcherService::onSnapPointReached(float angle, float global_angle, int32_t item_index, 
                                               int32_t prev_item_index, int32_t rotation_direction, float angle_past_item) {
     EventDispatcherService* instance = getInstance();
-    if (!instance || !instance->uart_service_) return;
+    if (!instance || !instance->uart_service_ || !instance->motor_service_) return;
     
     PB_SnapPointReachedEvent event = PB_SnapPointReachedEvent_init_zero;
+    strncpy(event.config_id, instance->motor_service_->getCurrentConfigId().c_str(), sizeof(event.config_id) - 1);
+    event.config_id[sizeof(event.config_id) - 1] = '\0';  // Ensure null termination
     event.angle = angle;
     event.global_angle = global_angle;
     event.item_index = item_index;
@@ -118,9 +124,11 @@ void EventDispatcherService::onSnapPointReached(float angle, float global_angle,
 void EventDispatcherService::onEndStopReached(float angle, float global_angle, int32_t item_index, 
                                             int32_t prev_item_index, int32_t rotation_direction, float angle_past_item) {
     EventDispatcherService* instance = getInstance();
-    if (!instance || !instance->uart_service_) return;
+    if (!instance || !instance->uart_service_ || !instance->motor_service_) return;
     
     PB_EndStopReachedEvent event = PB_EndStopReachedEvent_init_zero;
+    strncpy(event.config_id, instance->motor_service_->getCurrentConfigId().c_str(), sizeof(event.config_id) - 1);
+    event.config_id[sizeof(event.config_id) - 1] = '\0';  // Ensure null termination
     event.angle = angle;
     event.global_angle = global_angle;
     event.item_index = item_index;

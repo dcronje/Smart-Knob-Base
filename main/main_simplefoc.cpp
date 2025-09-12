@@ -225,6 +225,7 @@ extern "C" void app_main(void) {
     ESP_LOGI(TAG, "Configuring motor with initial haptics...");
     
     Haptics haptics = {
+        .configId = "START_CFG_",
         .angle = 180.0f,
         .detentCount = 64,
         // .snapDetents = true,

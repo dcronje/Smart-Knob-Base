@@ -32,6 +32,7 @@ struct LoopValues {
 };
 
 struct Haptics {
+    std::string configId;                           // Configuration identifier (max 10 chars)
     float angle;
     std::optional<int> detentCount;
     std::optional<bool> snapDetents;
@@ -112,6 +113,9 @@ public:
     void setGlobalAngle(float angle);           // Set global angle (can exceed 360°)
     float getGlobalAngle() const;               // Get current global angle
     void resetGlobalAngle();                    // Reset global angle to 0
+    
+    // ---- Configuration ID ----
+    std::string getCurrentConfigId() const;     // Get current configuration ID
 
 private:
 
@@ -134,6 +138,7 @@ private:
     bool             initialized_{false};
 
     // Haptics
+    std::string currentConfigId_{"DEFAULT_CFG"};  // Current configuration ID
     int detentCount_{0};
     float firstEndStopAngle_{0.0f};
     float secondEndStopAngle_{0.0f};
