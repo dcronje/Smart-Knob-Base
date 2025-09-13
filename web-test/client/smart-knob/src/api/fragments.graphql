@@ -1,0 +1,8 @@
+# Shared Fragments
+
+# SmartKnob Response Fragment
+fragment SmartKnobResponseFragment on SmartKnobResponse {
+  success
+  message
+  error
+}

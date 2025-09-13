@@ -1,0 +1,21 @@
+# Temperature Configuration Fragment
+fragment TemperatureConfigFragment on TemperatureConfig {
+  name
+  description
+  isActive
+  warningTemp
+  criticalTemp
+  autoShutdown
+}
+
+# Query to get current temperature configuration
+query GetTemperatureConfig($deviceId: String!) {
+  currentTemperatureConfig(deviceId: $deviceId) {
+    ...TemperatureConfigFragment
+  }
+}
+
+# Mutation to send temperature configuration
+mutation SetTemperatureConfig($config: TemperatureConfigInput!) {
+  sendTemperatureConfig(config: $config)
+}

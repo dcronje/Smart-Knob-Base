@@ -1,0 +1,135 @@
+fragment DetentReachedEventFragment on DetentReachedEvent {
+  configId
+  angle
+  globalAngle
+  itemIndex
+  prevItemIndex
+  rotationDirection
+  anglePastItem
+}
+
+fragment AngleChangeEventFragment on AngleChangeEvent {
+  id
+  configId
+  timestamp
+  deviceId
+  type
+  angle
+  globalAngle
+  eventType
+  itemIndex
+  prevItemIndex
+  rotationDirection
+  anglePastItem
+}
+
+fragment TemperatureChangeEventFragment on TemperatureChangeEvent {
+  id
+  timestamp
+  deviceId
+  type
+  temperature
+  state
+}
+
+fragment EndStopReachedEventFragment on EndStopReachedEvent {
+  id
+  configId
+  timestamp
+  deviceId
+  type
+  angle
+  globalAngle
+  itemIndex
+  prevItemIndex
+  rotationDirection
+  anglePastItem
+}
+
+fragment MotorCalibrationEventFragment on MotorCalibrationEvent {
+  id
+  timestamp
+  deviceId
+  type
+  state
+  progress
+  errorMessage
+}
+
+fragment SensorTestEventFragment on SensorTestEvent {
+  id
+  timestamp
+  deviceId
+  type
+  state
+  sensorWorking
+  errorMessage
+}
+
+fragment SnapPointReachedEventFragment on SnapPointReachedEvent {
+  id
+  timestamp
+  deviceId
+  type
+  angle
+  globalAngle
+  itemIndex
+  prevItemIndex
+  rotationDirection
+  anglePastItem
+}
+
+fragment SystemStartupEventFragment on SystemStartupEvent {
+  id
+  timestamp
+  deviceId
+  type
+  systemReady
+  motorInitialized
+  sensorInitialized
+  temperatureSensorReady
+}
+fragment TMCStatusEventFragment on TMCStatusEvent {
+  id
+  timestamp
+  deviceId
+  type
+  status
+  faultCode
+}
+
+fragment HapticsConfiguredEventFragment on HapticsConfiguredEvent {
+  id
+  timestamp
+  deviceId
+  type
+  configId
+  angle
+  detentCount
+  strength
+  snapDetents
+  firstEndStop
+  secondEndStop
+}
+
+fragment EventFragment on Event {
+  id
+  timestamp
+  deviceId
+  ... DetentReachedEventFragment
+  ... AngleChangeEventFragment
+  ... TemperatureChangeEventFragment
+  ... EndStopReachedEventFragment
+  ... MotorCalibrationEventFragment
+  ... SensorTestEventFragment
+  ... SnapPointReachedEventFragment
+  ... SystemStartupEventFragment
+  ... TMCStatusEventFragment
+  ... HapticsConfiguredEventFragment
+}
+
+subscription Events {
+  event {
+    ... EventFragment
+  }
+}

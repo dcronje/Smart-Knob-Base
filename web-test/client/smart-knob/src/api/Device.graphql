@@ -1,0 +1,72 @@
+# Device Status Fragment
+fragment SmartKnobStatusFragment on SmartKnobStatus {
+  connected
+  currentAngle
+  globalAngle
+  temperature
+  temperatureStatus
+  motorEnabled
+  systemReady
+  lastEventTime
+}
+
+# Query to get device status
+query GetDeviceStatus($deviceId: String!) {
+  smartKnobStatus(deviceId: $deviceId) {
+    ...SmartKnobStatusFragment
+  }
+}
+
+# Mutation to connect to SmartKnob device
+mutation ConnectDevice($deviceId: String!, $port: String!, $baudRate: Int) {
+  connectSmartKnob(deviceId: $deviceId, port: $port, baudRate: $baudRate) {
+    ...SmartKnobResponseFragment
+  }
+}
+
+# Mutation to disconnect from SmartKnob device
+mutation DisconnectDevice($deviceId: String!) {
+  disconnectSmartKnob(deviceId: $deviceId) {
+    ...SmartKnobResponseFragment
+  }
+}
+
+# Mutation to reset SmartKnob device
+mutation ResetDevice($deviceId: String!) {
+  resetSmartKnob(deviceId: $deviceId) {
+    ...SmartKnobResponseFragment
+  }
+}
+
+# Mutation to enable/disable motor
+mutation SetMotorEnabled($deviceId: String!, $enabled: Boolean!) {
+  setMotorEnabled(deviceId: $deviceId, enabled: $enabled) {
+    ...SmartKnobResponseFragment
+  }
+}
+
+# Mutation to start motor calibration
+mutation StartMotorCalibration {
+  startMotorCalibration
+}
+
+# Mutation to set motor torque limit
+mutation SetMotorTorqueLimit($deviceId: String!, $maxTorque: Float!) {
+  setMotorTorqueLimit(deviceId: $deviceId, maxTorque: $maxTorque) {
+    ...SmartKnobResponseFragment
+  }
+}
+
+# Mutation to start sensor test
+mutation StartSensorTest($deviceId: String!) {
+  startSensorTest(deviceId: $deviceId) {
+    ...SmartKnobResponseFragment
+  }
+}
+
+# Mutation to get device information
+mutation GetDeviceInfo($deviceId: String!) {
+  getDeviceInfo(deviceId: $deviceId) {
+    ...SmartKnobResponseFragment
+  }
+}

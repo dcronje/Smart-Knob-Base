@@ -1,0 +1,31 @@
+# Lighting Configuration Fragment
+fragment LightingConfigFragment on LightingConfig {
+  name
+  description
+  isActive
+  mode
+  red
+  green
+  blue
+  brightness
+  animationSpeed
+}
+
+# Query to get current lighting configuration
+query GetLightingConfig($deviceId: String!) {
+  currentLightingConfig(deviceId: $deviceId) {
+    ...LightingConfigFragment
+  }
+}
+
+# Mutation to send lighting configuration
+mutation SetLightingConfig($config: LightingConfigInput!) {
+  sendLightingConfig(config: $config)
+}
+
+# Mutation to send light event
+mutation SendLightEvent($deviceId: String!, $event: LightEventInput!) {
+  sendLightEvent(deviceId: $deviceId, event: $event) {
+    ...SmartKnobResponseFragment
+  }
+}

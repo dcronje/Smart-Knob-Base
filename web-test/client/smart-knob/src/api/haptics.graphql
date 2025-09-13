@@ -1,0 +1,33 @@
+# Haptics Configuration Fragment
+fragment HapticsConfigFragment on HapticsConfig {
+  name
+  description
+  isActive
+  angle
+  detentCount
+  snapDetents
+  strength
+  firstEndStop
+  secondEndStop
+  globalAngleRevolutionsOffset
+}
+
+# Mutation to send haptic event (tick, double tick, etc.)
+mutation SendHapticEvent($deviceId: String!, $event: HapticEventInput!) {
+  sendHapticEvent(deviceId: $deviceId, event: $event) {
+    ...SmartKnobResponseFragment
+  }
+}
+
+
+# Query to get haptics configuration with device ID
+query GetHapticsConfig($deviceId: String!) {
+  currentHapticsConfig(deviceId: $deviceId) {
+    ...HapticsConfigFragment
+  }
+}
+
+# Mutation to send haptics configuration
+mutation SetHapticsConfig($config: HapticsConfigInput!) {
+  sendHapticsConfig(config: $config)
+}

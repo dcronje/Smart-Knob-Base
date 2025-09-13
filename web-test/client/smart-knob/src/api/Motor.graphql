@@ -1,0 +1,27 @@
+# Motor Configuration Fragment
+fragment MotorConfigFragment on MotorConfig {
+  name
+  description
+  isActive
+  enabled
+  maxTorque
+  velocityLimit
+  pidGains {
+    kp
+    ki
+    kd
+  }
+  calibrationStatus
+}
+
+# Query to get current motor configuration
+query GetMotorConfig($deviceId: String!) {
+  currentMotorConfig(deviceId: $deviceId) {
+    ...MotorConfigFragment
+  }
+}
+
+# Mutation to send motor configuration
+mutation SetMotorConfig($config: MotorConfigInput!) {
+  sendMotorConfig(config: $config)
+}
