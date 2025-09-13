@@ -85,7 +85,7 @@ esp_err_t UartCommunicationService::start(UBaseType_t task_prio, BaseType_t core
     BaseType_t ret = xTaskCreatePinnedToCore(
         task_trampoline,
         "uart_comm_task",
-        4096,
+        8192,  // Increased stack size for haptics config processing
         this,
         task_prio,
         &task_handle_,
@@ -128,21 +128,25 @@ void UartCommunicationService::task() {
     while (running_) {
         // Read data from UART
         uint8_t data[UART_BUFFER_SIZE];
-        int length = uart_read_bytes(UART_NUM, data, UART_BUFFER_SIZE, pdMS_TO_TICKS(100));
+        int length = uart_read_bytes(UART_NUM, data, UART_BUFFER_SIZE, pdMS_TO_TICKS(500));
         
         if (length > 0) {
             // Check if this looks like valid data (starts with our start byte)
             if (data[0] == UART_START_BYTE) {
-                ESP_LOGI(TAG, "Received %d bytes: %02X %02X %02X %02X %02X %02X %02X %02X...", 
-                         length,
-                         length > 0 ? data[0] : 0,
-                         length > 1 ? data[1] : 0,
-                         length > 2 ? data[2] : 0,
-                         length > 3 ? data[3] : 0,
-                         length > 4 ? data[4] : 0,
-                         length > 5 ? data[5] : 0,
-                         length > 6 ? data[6] : 0,
-                         length > 7 ? data[7] : 0);
+                // Only log occasionally to reduce noise
+                static uint32_t message_count = 0;
+                if (++message_count % 50 == 0) {
+                    ESP_LOGI(TAG, "Received %d bytes: %02X %02X %02X %02X %02X %02X %02X %02X...", 
+                             length,
+                             length > 0 ? data[0] : 0,
+                             length > 1 ? data[1] : 0,
+                             length > 2 ? data[2] : 0,
+                             length > 3 ? data[3] : 0,
+                             length > 4 ? data[4] : 0,
+                             length > 5 ? data[5] : 0,
+                             length > 6 ? data[6] : 0,
+                             length > 7 ? data[7] : 0);
+                }
             } else {
                 // This is likely noise - just log occasionally
                 static uint32_t noise_count = 0;
@@ -186,27 +190,35 @@ void UartCommunicationService::processReceivedData(const uint8_t* data, size_t l
             message_buffer_[message_buffer_pos_++] = byte;
             
             // Check for end byte
-            if (byte == UART_END_BYTE && message_buffer_pos_ >= 6) {
+            if (byte == UART_END_BYTE && message_buffer_pos_ >= 5) {
                 // Complete message received
                 processMessage(message_buffer_, message_buffer_pos_);
                 
                 // Reset for next message
                 in_message_ = false;
                 message_buffer_pos_ = 0;
+            } else if (byte == UART_END_BYTE) {
+                ESP_LOGW(TAG, "Found end byte but message too short (%zu bytes)", message_buffer_pos_);
             }
         }
     }
 }
 
 void UartCommunicationService::processMessage(const uint8_t* data, size_t length) {
-    if (length < 6) {
+    // Only log occasionally to reduce noise
+    static uint32_t process_count = 0;
+    if (++process_count % 20 == 0) {
+        ESP_LOGI(TAG, "processMessage called with %zu bytes", length);
+    }
+    
+    if (length < 5) {
         ESP_LOGW(TAG, "Message too short: %zu bytes", length);
         return;
     }
     
     // Verify framing
     if (data[0] != UART_START_BYTE || data[length - 1] != UART_END_BYTE) {
-        ESP_LOGW(TAG, "Invalid message framing");
+        ESP_LOGW(TAG, "Invalid message framing: start=0x%02X, end=0x%02X", data[0], data[length - 1]);
         return;
     }
     
@@ -224,62 +236,96 @@ void UartCommunicationService::processMessage(const uint8_t* data, size_t length
         return;
     }
     
-    // Extract payload
-    size_t payload_length = length - 6; // Remove framing bytes
+    // Extract payload using simple protocol
+    uint8_t msg_type = data[1];
+    size_t payload_length = data[2];
     const uint8_t* payload = data + 3; // Skip start byte, message type, payload length
     
-    // Decode nanopb message
-    PB_ToSmartknob to_smartknob = PB_ToSmartknob_init_zero;
-    pb_istream_t stream = pb_istream_from_buffer(payload, payload_length);
-    
-    if (!pb_decode(&stream, PB_ToSmartknob_fields, &to_smartknob)) {
-        // Only log nanopb decode errors occasionally to reduce noise
-        static uint32_t decode_error_count = 0;
-        if (++decode_error_count % 50 == 0) {
-            ESP_LOGW(TAG, "Failed to decode nanopb message (%lu times): %s (UART noise?)", 
-                     decode_error_count, PB_GET_ERROR(&stream));
-        }
-        return;
-    }
-    
-    ESP_LOGD(TAG, "Received message type: %d, nonce: %u", to_smartknob.which_payload, to_smartknob.nonce);
-    
-    // Process message based on type
-    switch (to_smartknob.which_payload) {
-        case PB_ToSmartknob_haptics_config_tag:
+    // Process message based on simple protocol message type
+    switch (msg_type) {
+        case MSG_TYPE_HAPTICS_CONFIG: // Haptics Config
+            ESP_LOGI(TAG, "Processing haptics config message");
             if (haptics_config_callback_) {
-                haptics_config_callback_(to_smartknob.payload.haptics_config);
+                SimpleHapticsConfig haptics_config = decodeHapticsConfigSimple(payload, payload_length);
+                ESP_LOGI(TAG, "Calling haptics config callback");
+                haptics_config_callback_(haptics_config);
+                ESP_LOGI(TAG, "Haptics config callback completed");
+            } else {
+                ESP_LOGW(TAG, "Haptics config callback is null!");
             }
             break;
             
-        case PB_ToSmartknob_lighting_config_tag:
-            if (lighting_config_callback_) {
-                lighting_config_callback_(to_smartknob.payload.lighting_config);
+        case MSG_TYPE_REQUEST_HAPTICS_CONFIG: // Request Haptics Config
+            ESP_LOGI(TAG, "Received request for haptics config (MSG_TYPE 0x05)");
+            // Send current haptics config back
+            if (haptics_config_callback_) {
+                sendCurrentHapticsConfig();
+            } else {
+                ESP_LOGW(TAG, "Haptics config callback is null - cannot retrieve current config");
             }
             break;
             
-        case PB_ToSmartknob_temperature_config_tag:
-            if (temperature_config_callback_) {
-                temperature_config_callback_(to_smartknob.payload.temperature_config);
-            }
-            break;
-            
-        case PB_ToSmartknob_haptic_event_tag:
-            if (haptic_event_callback_) {
-                haptic_event_callback_(to_smartknob.payload.haptic_event);
-            }
-            break;
-            
-        case PB_ToSmartknob_light_event_tag:
-            if (light_event_callback_) {
-                light_event_callback_(to_smartknob.payload.light_event);
-            }
+        case MSG_TYPE_REQUEST_STATE: // Request State
+            ESP_LOGI(TAG, "Received request for state");
+            // TODO: Send current state back
             break;
             
         default:
-            ESP_LOGW(TAG, "Unknown message type: %d", to_smartknob.which_payload);
+            ESP_LOGW(TAG, "Unknown simple message type: %d", msg_type);
             break;
     }
+}
+
+SimpleHapticsConfig UartCommunicationService::decodeHapticsConfigSimple(const uint8_t* data, size_t length) {
+    SimpleHapticsConfig config = {};
+    
+    if (length < 1) {
+        ESP_LOGW(TAG, "Haptics config data too short: %zu bytes", length);
+        return config;
+    }
+    
+    size_t offset = 0;
+    
+    // Config ID length (1 byte)
+    uint8_t config_id_len = data[offset++];
+    
+    if (length < 1 + config_id_len + 20) { // 1 + config_id_len + 5*4 bytes for floats/ints
+        ESP_LOGW(TAG, "Haptics config data too short for config_id_len %d: %zu bytes", config_id_len, length);
+        return config;
+    }
+    
+    // Config ID (variable length)
+    if (config_id_len > 0 && config_id_len <= 32) { // Reasonable limit
+        memcpy(config.config_id, data + offset, config_id_len);
+        config.config_id[config_id_len] = '\0'; // Null terminate
+        offset += config_id_len;
+    }
+    
+    // Angle (4 bytes, little-endian)
+    memcpy(&config.angle, data + offset, 4);
+    offset += 4;
+    
+    // Detent count (4 bytes, little-endian)
+    memcpy(&config.detent_count, data + offset, 4);
+    offset += 4;
+    
+    // Strength (4 bytes, little-endian)
+    memcpy(&config.strength, data + offset, 4);
+    offset += 4;
+    
+    // First end stop (4 bytes, little-endian)
+    memcpy(&config.first_end_stop, data + offset, 4);
+    offset += 4;
+    
+    // Second end stop (4 bytes, little-endian)
+    memcpy(&config.second_end_stop, data + offset, 4);
+    offset += 4;
+    
+    ESP_LOGI(TAG, "Decoded haptics config: ID='%s', Angle=%.1f, Detents=%d, Strength=%.1f, EndStops=%.1f,%.1f",
+             config.config_id, config.angle, config.detent_count, config.strength, 
+             config.first_end_stop, config.second_end_stop);
+    
+    return config;
 }
 
 uint8_t UartCommunicationService::calculateChecksum(const uint8_t* data, size_t length) {
@@ -319,67 +365,23 @@ esp_err_t UartCommunicationService::sendMessage(const uint8_t* data, size_t leng
     return ESP_OK;
 }
 
-template<typename T>
-esp_err_t UartCommunicationService::encodeAndSendMessage(const T& message, pb_size_t payload_type) {
-    // Create FromSmartKnob message
-    PB_FromSmartKnob from_smartknob = PB_FromSmartKnob_init_zero;
-    from_smartknob.protocol_version = 1;
-    
-    // Set the payload
-    switch (payload_type) {
-        case PB_FromSmartKnob_angle_change_event_tag:
-            from_smartknob.payload.angle_change_event = *(const PB_AngleChangeEvent*)&message;
-            break;
-        case PB_FromSmartKnob_detent_reached_event_tag:
-            from_smartknob.payload.detent_reached_event = *(const PB_DetentReachedEvent*)&message;
-            break;
-        case PB_FromSmartKnob_snap_point_reached_event_tag:
-            from_smartknob.payload.snap_point_reached_event = *(const PB_SnapPointReachedEvent*)&message;
-            break;
-        case PB_FromSmartKnob_end_stop_reached_event_tag:
-            from_smartknob.payload.end_stop_reached_event = *(const PB_EndStopReachedEvent*)&message;
-            break;
-        case PB_FromSmartKnob_system_startup_event_tag:
-            from_smartknob.payload.system_startup_event = *(const PB_SystemStartupEvent*)&message;
-            break;
-        case PB_FromSmartKnob_motor_calibration_event_tag:
-            from_smartknob.payload.motor_calibration_event = *(const PB_MotorCalibrationEvent*)&message;
-            break;
-        case PB_FromSmartKnob_sensor_test_event_tag:
-            from_smartknob.payload.sensor_test_event = *(const PB_SensorTestEvent*)&message;
-            break;
-        case PB_FromSmartKnob_temperature_change_event_tag:
-            from_smartknob.payload.temperature_change_event = *(const PB_TemperatureChangeEvent*)&message;
-            break;
-        case PB_FromSmartKnob_tmc_status_event_tag:
-            from_smartknob.payload.tmc_status_event = *(const PB_TMCStatusEvent*)&message;
-            break;
-        default:
-            ESP_LOGE(TAG, "Unknown payload type: %d", payload_type);
-            return ESP_ERR_INVALID_ARG;
+esp_err_t UartCommunicationService::sendSimpleEvent(uint8_t msgType, const void* data, size_t dataSize) {
+    if (!running_) {
+        return ESP_ERR_INVALID_STATE;
     }
     
-    from_smartknob.which_payload = payload_type;
-    
-    // Encode nanopb message
-    uint8_t payload_buffer[UART_MAX_PAYLOAD_SIZE];
-    pb_ostream_t stream = pb_ostream_from_buffer(payload_buffer, sizeof(payload_buffer));
-    
-    if (!pb_encode(&stream, PB_FromSmartKnob_fields, &from_smartknob)) {
-        ESP_LOGE(TAG, "Failed to encode nanopb message: %s", PB_GET_ERROR(&stream));
-        return ESP_FAIL;
-    }
-    
-    // Create framed message
+    // Create simple protocol message: [START_BYTE][MSG_TYPE][DATA_LENGTH][DATA...][CHECKSUM][END_BYTE]
     uint8_t message_buffer[UART_MAX_MESSAGE_SIZE];
     size_t pos = 0;
     
     message_buffer[pos++] = UART_START_BYTE;
-    message_buffer[pos++] = payload_type; // Message type
-    message_buffer[pos++] = stream.bytes_written; // Payload length
+    message_buffer[pos++] = msgType;
+    message_buffer[pos++] = dataSize;
     
-    memcpy(message_buffer + pos, payload_buffer, stream.bytes_written);
-    pos += stream.bytes_written;
+    if (dataSize > 0 && data != nullptr) {
+        memcpy(message_buffer + pos, data, dataSize);
+        pos += dataSize;
+    }
     
     // Calculate and add checksum
     uint8_t checksum = calculateChecksum(message_buffer + 1, pos - 1);
@@ -390,82 +392,98 @@ esp_err_t UartCommunicationService::encodeAndSendMessage(const T& message, pb_si
     return sendMessage(message_buffer, pos);
 }
 
-// Send outgoing messages
-esp_err_t UartCommunicationService::sendAngleChangeEvent(const PB_AngleChangeEvent& event) {
-    return encodeAndSendMessage(event, PB_FromSmartKnob_angle_change_event_tag);
-}
-
-esp_err_t UartCommunicationService::sendDetentReachedEvent(const PB_DetentReachedEvent& event) {
-    return encodeAndSendMessage(event, PB_FromSmartKnob_detent_reached_event_tag);
-}
-
-esp_err_t UartCommunicationService::sendSnapPointReachedEvent(const PB_SnapPointReachedEvent& event) {
-    return encodeAndSendMessage(event, PB_FromSmartKnob_snap_point_reached_event_tag);
-}
-
-esp_err_t UartCommunicationService::sendEndStopReachedEvent(const PB_EndStopReachedEvent& event) {
-    return encodeAndSendMessage(event, PB_FromSmartKnob_end_stop_reached_event_tag);
-}
-
-esp_err_t UartCommunicationService::sendSystemStartupEvent(const PB_SystemStartupEvent& event) {
-    ESP_LOGI(TAG, "📤 Sending SystemStartupEvent: ready=%d, motor=%d, sensor=%d, temp=%d", 
-             event.system_ready, event.motor_initialized, event.sensor_initialized, event.temperature_sensor_ready);
-    esp_err_t ret = encodeAndSendMessage(event, PB_FromSmartKnob_system_startup_event_tag);
-    if (ret == ESP_OK) {
-        ESP_LOGI(TAG, "✅ SystemStartupEvent sent successfully over UART");
-    } else {
-        ESP_LOGE(TAG, "❌ Failed to send SystemStartupEvent: %s", esp_err_to_name(ret));
-    }
-    return ret;
-}
-
-esp_err_t UartCommunicationService::sendMotorCalibrationEvent(const PB_MotorCalibrationEvent& event) {
-    ESP_LOGI(TAG, "📤 Sending MotorCalibrationEvent: state=%d, progress=%d", event.state, event.progress);
-    esp_err_t ret = encodeAndSendMessage(event, PB_FromSmartKnob_motor_calibration_event_tag);
-    if (ret == ESP_OK) {
-        ESP_LOGI(TAG, "✅ MotorCalibrationEvent sent successfully over UART");
-    } else {
-        ESP_LOGE(TAG, "❌ Failed to send MotorCalibrationEvent: %s", esp_err_to_name(ret));
-    }
-    return ret;
-}
-
-esp_err_t UartCommunicationService::sendSensorTestEvent(const PB_SensorTestEvent& event) {
-    ESP_LOGI(TAG, "📤 Sending SensorTestEvent: state=%d, working=%d", event.state, event.sensor_working);
-    esp_err_t ret = encodeAndSendMessage(event, PB_FromSmartKnob_sensor_test_event_tag);
-    if (ret == ESP_OK) {
-        ESP_LOGI(TAG, "✅ SensorTestEvent sent successfully over UART");
-    } else {
-        ESP_LOGE(TAG, "❌ Failed to send SensorTestEvent: %s", esp_err_to_name(ret));
-    }
-    return ret;
-}
-
-esp_err_t UartCommunicationService::sendTemperatureChangeEvent(const PB_TemperatureChangeEvent& event) {
-    return encodeAndSendMessage(event, PB_FromSmartKnob_temperature_change_event_tag);
-}
-
-esp_err_t UartCommunicationService::sendTMCStatusEvent(const PB_TMCStatusEvent& event) {
-    return encodeAndSendMessage(event, PB_FromSmartKnob_tmc_status_event_tag);
-}
 
 // Set callback functions
-void UartCommunicationService::setHapticsConfigCallback(void (*callback)(const PB_HapticsConfig&)) {
+void UartCommunicationService::setHapticsConfigCallback(void (*callback)(const SimpleHapticsConfig&)) {
     haptics_config_callback_ = callback;
 }
 
-void UartCommunicationService::setLightingConfigCallback(void (*callback)(const PB_LightingConfig&)) {
+void UartCommunicationService::setLightingConfigCallback(void (*callback)(const void*)) {
     lighting_config_callback_ = callback;
 }
 
-void UartCommunicationService::setTemperatureConfigCallback(void (*callback)(const PB_TemperatureConfig&)) {
+void UartCommunicationService::setTemperatureConfigCallback(void (*callback)(const void*)) {
     temperature_config_callback_ = callback;
 }
 
-void UartCommunicationService::setHapticEventCallback(void (*callback)(const PB_HapticEvent&)) {
+void UartCommunicationService::setHapticEventCallback(void (*callback)(const void*)) {
     haptic_event_callback_ = callback;
 }
 
-void UartCommunicationService::setLightEventCallback(void (*callback)(const PB_LightEvent&)) {
+void UartCommunicationService::setLightEventCallback(void (*callback)(const void*)) {
     light_event_callback_ = callback;
+}
+
+void UartCommunicationService::setGetCurrentHapticsCallback(SimpleHapticsConfig (*callback)()) {
+    get_current_haptics_callback_ = callback;
+}
+
+// Helper function to convert Haptics to SimpleHapticsConfig
+SimpleHapticsConfig UartCommunicationService::convertHapticsToSimple(const Haptics& haptics) {
+    SimpleHapticsConfig simpleConfig;
+    
+    // Copy config ID (truncate if too long)
+    strncpy(simpleConfig.config_id, haptics.configId.c_str(), sizeof(simpleConfig.config_id) - 1);
+    simpleConfig.config_id[sizeof(simpleConfig.config_id) - 1] = '\0';
+    
+    // Copy other fields
+    simpleConfig.angle = haptics.angle;
+    simpleConfig.detent_count = haptics.detentCount.value_or(0);
+    simpleConfig.strength = haptics.strength.value_or(1.0f);
+    simpleConfig.first_end_stop = haptics.firstEndStop.value_or(-1.0f);
+    simpleConfig.second_end_stop = haptics.secondEndStop.value_or(-1.0f);
+    
+    return simpleConfig;
+}
+
+esp_err_t UartCommunicationService::sendCurrentHapticsConfig() {
+    SimpleHapticsConfig currentConfig;
+    
+    if (get_current_haptics_callback_) {
+        // Get actual current config from motor service
+        currentConfig = get_current_haptics_callback_();
+    } else {
+        // Fallback to default config if callback not set
+        currentConfig = {
+            .config_id = "DEFAULT_CFG",
+            .angle = 180.0f,
+            .detent_count = 8,
+            .strength = 1.0f,
+            .first_end_stop = -1.0f,  // No end stops
+            .second_end_stop = -1.0f  // No end stops
+        };
+    }
+    
+    // Encode the config data
+    uint8_t configData[32]; // Buffer for encoded config
+    size_t offset = 0;
+    
+    // Config ID length and data
+    uint8_t configIdLen = strlen(currentConfig.config_id);
+    configData[offset++] = configIdLen;
+    memcpy(configData + offset, currentConfig.config_id, configIdLen);
+    offset += configIdLen;
+    
+    // Angle
+    memcpy(configData + offset, &currentConfig.angle, 4);
+    offset += 4;
+    
+    // Detent count
+    memcpy(configData + offset, &currentConfig.detent_count, 4);
+    offset += 4;
+    
+    // Strength
+    memcpy(configData + offset, &currentConfig.strength, 4);
+    offset += 4;
+    
+    // First end stop
+    memcpy(configData + offset, &currentConfig.first_end_stop, 4);
+    offset += 4;
+    
+    // Second end stop
+    memcpy(configData + offset, &currentConfig.second_end_stop, 4);
+    offset += 4;
+    
+    // Send as haptics config response (use same message type as incoming config)
+    return sendSimpleEvent(MSG_TYPE_HAPTICS_CONFIG, configData, offset);
 }

@@ -151,7 +151,7 @@ void TemperatureMonitorService::task() {
         }
         
         // Log temperature periodically
-        ESP_LOGI(TAG, "Temperature: %.1f°C, Status: %d", temperature, status);
+        // ESP_LOGI(TAG, "Temperature: %.1f°C, Status: %d", temperature, status);
         
         // Wait for next check
         vTaskDelayUntil(&lastWakeTime, frequency);

@@ -35,6 +35,7 @@ export const HapticsConfigTab = () => {
       await setHapticsConfig({
         variables: {
           config: {
+            configId: formData.configId,
             angle: formData.angle,
             detentCount: formData.detentCount || undefined,
             snapDetents: formData.snapDetents || undefined,

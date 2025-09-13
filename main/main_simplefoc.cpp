@@ -158,53 +158,67 @@ extern "C" void app_main(void) {
     // ===== STEP 6: Set up UART callbacks =====
     ESP_LOGI(TAG, "Setting up UART callbacks...");
     
-    uart_service->setHapticsConfigCallback([](const PB_HapticsConfig& config) {
-        ESP_LOGI(TAG, "Received haptics config: angle=%.1f, detents=%s", 
-                 config.angle, config.has_detent_count ? std::to_string(config.detent_count).c_str() : "not set");
-        // Convert nanopb config to our Haptics struct and apply
+    uart_service->setHapticsConfigCallback([](const SimpleHapticsConfig& config) {
+        ESP_LOGI(TAG, "Received haptics config: id='%s', angle=%.1f, detents=%d", 
+                 config.config_id, config.angle, config.detent_count);
+        // Convert simple config to our Haptics struct and apply
         if (motor_service) {
+            ESP_LOGI(TAG, "Converting simple config to Haptics struct...");
             Haptics haptics = {
+                .configId = std::string(config.config_id),
                 .angle = config.angle,
-                .detentCount = config.has_detent_count ? std::optional<int>(config.detent_count) : std::nullopt,
-                .snapDetents = config.has_snap_detents ? std::optional<bool>(config.snap_detents) : std::nullopt,
-                .strength = config.has_strength ? std::optional<float>(config.strength) : std::nullopt,
-                .firstEndStop = config.has_first_end_stop ? std::optional<float>(config.first_end_stop) : std::nullopt,
-                .secondEndStop = config.has_second_end_stop ? std::optional<float>(config.second_end_stop) : std::nullopt,
-                .globalAngleRevolutionsOffset = config.has_global_angle_revolutions_offset ? std::optional<int>(config.global_angle_revolutions_offset) : std::nullopt,
+                .detentCount = std::optional<int>(config.detent_count),
+                .snapDetents = std::nullopt,
+                .strength = std::optional<float>(config.strength),
+                .firstEndStop = (config.first_end_stop >= 0.0f) ? std::optional<float>(config.first_end_stop) : std::nullopt,
+                .secondEndStop = (config.second_end_stop >= 0.0f) ? std::optional<float>(config.second_end_stop) : std::nullopt,
+                .globalAngleRevolutionsOffset = std::nullopt,
             };
-            motor_service->setHaptics(haptics);
+            ESP_LOGI(TAG, "Calling motor_service->setHaptics...");
+            bool result = motor_service->setHaptics(haptics);
+            ESP_LOGI(TAG, "setHaptics returned: %s", result ? "SUCCESS" : "FAILED");
+        } else {
+            ESP_LOGE(TAG, "motor_service is null!");
         }
     });
     
-    uart_service->setLightingConfigCallback([](const PB_LightingConfig& config) {
-        ESP_LOGI(TAG, "Received lighting config: mode=%d, rgb=(%d,%d,%d)", 
-                 config.mode, config.red, config.green, config.blue);
+    uart_service->setLightingConfigCallback([](const void* config) {
+        ESP_LOGI(TAG, "Received lighting config (simple protocol)");
         // TODO: Implement lighting control
     });
     
-    uart_service->setTemperatureConfigCallback([](const PB_TemperatureConfig& config) {
-        ESP_LOGI(TAG, "Received temperature config: warning=%.1f°C, critical=%.1f°C", 
-                 config.warning_temp, config.critical_temp);
-        // Apply temperature configuration
-        if (temp_service) {
-            TemperatureMonitorService::Config temp_config;
-            temp_config.warning_threshold = config.warning_temp;
-            temp_config.critical_threshold = config.critical_temp;
-            temp_config.cooldown_threshold = config.warning_temp - 5.0f; // 5°C below warning
-            temp_service->setConfig(temp_config);
-        }
+    uart_service->setTemperatureConfigCallback([](const void* config) {
+        ESP_LOGI(TAG, "Received temperature config (simple protocol)");
+        // TODO: Implement temperature control
     });
     
-    uart_service->setHapticEventCallback([](const PB_HapticEvent& event) {
-        ESP_LOGI(TAG, "Received haptic event: type=%d, intensity=%.2f", 
-                 event.event_type, event.intensity);
+    uart_service->setHapticEventCallback([](const void* event) {
+        ESP_LOGI(TAG, "Received haptic event (simple protocol)");
         // TODO: Implement haptic event (brief tick)
     });
     
-    uart_service->setLightEventCallback([](const PB_LightEvent& event) {
-        ESP_LOGI(TAG, "Received light event: rgb=(%d,%d,%d), duration=%dms", 
-                 event.color_red, event.color_green, event.color_blue, event.duration_ms);
+    uart_service->setLightEventCallback([](const void* event) {
+        ESP_LOGI(TAG, "Received light event (simple protocol)");
         // TODO: Implement light event (brief flash)
+    });
+    
+    // Set up callback to get current haptics config
+    uart_service->setGetCurrentHapticsCallback([]() -> SimpleHapticsConfig {
+        if (motor_service) {
+            Haptics currentHaptics = motor_service->getCurrentHaptics();
+            return uart_service->convertHapticsToSimple(currentHaptics);
+        } else {
+            // Fallback if motor service not available
+            SimpleHapticsConfig fallbackConfig = {
+                .config_id = "FALLBACK_CFG",
+                .angle = 180.0f,
+                .detent_count = 8,
+                .strength = 1.0f,
+                .first_end_stop = -1.0f,
+                .second_end_stop = -1.0f
+            };
+            return fallbackConfig;
+        }
     });
 
     // Start motor service third (generates events that need dispatcher)
@@ -228,22 +242,18 @@ extern "C" void app_main(void) {
         .configId = "START_CFG_",
         .angle = 180.0f,
         .detentCount = 64,
-        // .snapDetents = true,
+        .snapDetents = std::nullopt,
         .strength = 2.0f,
-        // .firstEndStop = 30.0f,
-        // .secondEndStop = 330.0f,
-        // .globalAngleRevolutionsOffset = 1,
+        .firstEndStop = std::nullopt,
+        .secondEndStop = std::nullopt,
+        .globalAngleRevolutionsOffset = std::nullopt,
     };
     motor_service->setHaptics(haptics);
     
     // ===== STEP 8: Send system startup event =====
     ESP_LOGI(TAG, "🚀 Sending SystemStartupEvent...");
-    PB_SystemStartupEvent startup_event = PB_SystemStartupEvent_init_zero;
-    startup_event.system_ready = true;
-    startup_event.motor_initialized = true;
-    startup_event.sensor_initialized = true;
-    startup_event.temperature_sensor_ready = true;
-    uart_service->sendSystemStartupEvent(startup_event);
+    // Simple protocol: send startup event with no data
+    uart_service->sendSimpleEvent(MSG_TYPE_SYSTEM_STARTUP_EVENT, nullptr, 0);
     ESP_LOGI(TAG, "✅ SystemStartupEvent sent successfully");
     
     // ===== STEP 9: Create LED status task =====

@@ -10,7 +10,6 @@ idf_component_register(
         "app/services/uart_communication_service.cpp"
         "app/services/event_dispatcher_service.cpp"
         "app/demos/light_ring_demo.cpp"
-        "app/proto_gen/smartknob.pb.c"
     INCLUDE_DIRS 
         "."
         "app"
@@ -20,11 +19,9 @@ idf_component_register(
         "app/libraries/haptics_engine"
         "app/services"
         "app/demos"
-        "app/proto_gen"
     REQUIRES 
         "driver"
         "espressif__led_strip"
         "esp_timer"
         "esp_driver_mcpwm"
-        "nikas-belogolov__nanopb"
 )

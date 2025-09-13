@@ -383,10 +383,10 @@ float SimpleFOCMotorService::getEndStopTorqueValue(LoopValues values) {
         float angleToFirstEndStop = firstEndStopAngle_ - checkAngle;
         if (angleToFirstEndStop <= maxTorqueAngle) {
             // Gradually increase torque up to maxTorqueAngle
-            torque = maxTorque * (angleToFirstEndStop / maxTorqueAngle);
+            torque = -maxTorque * (angleToFirstEndStop / maxTorqueAngle);
         } else {
             // Continue applying maximum torque beyond maxTorqueAngle
-            torque = maxTorque;
+            torque = -maxTorque;
         }
         // ESP_LOGI(TAG, "Below first end stop: angle=%.1f°, endStop=%.1f°, torque=%.2f", 
         //          checkAngle, firstEndStopAngle_, torque);
@@ -394,10 +394,10 @@ float SimpleFOCMotorService::getEndStopTorqueValue(LoopValues values) {
         float angleToSecondEndStop = checkAngle - secondEndStopAngle_;
         if (angleToSecondEndStop <= maxTorqueAngle) {
             // Gradually increase torque up to maxTorqueAngle
-            torque = -maxTorque * (angleToSecondEndStop / maxTorqueAngle);  // Negative torque opposes movement
+            torque = maxTorque * (angleToSecondEndStop / maxTorqueAngle);  // Negative torque opposes movement
         } else {
             // Continue applying maximum torque beyond maxTorqueAngle
-            torque = -maxTorque;
+            torque = maxTorque;
         }
         // ESP_LOGI(TAG, "Above second end stop: angle=%.1f°, endStop=%.1f°, torque=%.2f", 
         //          checkAngle, secondEndStopAngle_, torque);
@@ -817,6 +817,8 @@ void SimpleFOCMotorService::generateEvents(LoopValues values) {
 }
 
 bool SimpleFOCMotorService::setHaptics(Haptics haptics) {
+    ESP_LOGI(TAG, "setHaptics called with configId: '%s', angle: %.1f", haptics.configId.c_str(), haptics.angle);
+    
     // ===== VALIDATION PHASE =====
     // Validate all inputs before setting any values
     
@@ -1039,7 +1041,7 @@ bool SimpleFOCMotorService::setHaptics(Haptics haptics) {
     snapDetents_ = haptics.snapDetents.value_or(false);
     
     ESP_LOGI(TAG, "Snap detents: %s", snapDetents_ ? "ENABLED" : "DISABLED");
-    ESP_LOGI(TAG, "Haptic configuration applied successfully");
+    ESP_LOGI(TAG, "Haptic configuration applied successfully - returning true");
     return true;
 }
 
@@ -1110,4 +1112,18 @@ void SimpleFOCMotorService::resetGlobalAngle() {
 
 std::string SimpleFOCMotorService::getCurrentConfigId() const {
     return currentConfigId_;
+}
+
+Haptics SimpleFOCMotorService::getCurrentHaptics() const {
+    Haptics currentHaptics = {
+        .configId = currentConfigId_,
+        .angle = 180.0f,  // Default angle
+        .detentCount = detentCount_,
+        .snapDetents = snapDetents_,
+        .strength = strength_,
+        .firstEndStop = (firstEndStopAngle_ > 0.0f) ? std::optional<float>(firstEndStopAngle_) : std::nullopt,
+        .secondEndStop = (secondEndStopAngle_ > 0.0f) ? std::optional<float>(secondEndStopAngle_) : std::nullopt,
+        .globalAngleRevolutionsOffset = std::nullopt
+    };
+    return currentHaptics;
 }

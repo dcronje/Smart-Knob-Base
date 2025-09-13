@@ -116,6 +116,9 @@ public:
     
     // ---- Configuration ID ----
     std::string getCurrentConfigId() const;     // Get current configuration ID
+    
+    // ---- Current Haptics Configuration ----
+    Haptics getCurrentHaptics() const;          // Get current haptics configuration
 
 private:
 

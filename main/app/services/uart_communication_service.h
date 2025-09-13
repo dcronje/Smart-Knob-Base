@@ -10,11 +10,40 @@
 #include "driver/uart.h"
 #include "driver/gpio.h"
 #include "service_interface.h"
+#include "simplefoc_motor_service.h"
 
-// Include generated nanopb code
-#include "proto_gen/smartknob.pb.h"
-#include "pb_encode.h"
-#include "pb_decode.h"
+// Simple protocol message types
+#define MSG_TYPE_HAPTICS_CONFIG 0x01
+#define MSG_TYPE_LIGHTING_CONFIG 0x02
+#define MSG_TYPE_TEMPERATURE_CONFIG 0x03
+#define MSG_TYPE_SMARTKNOB_CONFIG 0x04
+#define MSG_TYPE_REQUEST_HAPTICS_CONFIG 0x05
+#define MSG_TYPE_REQUEST_LIGHTING_CONFIG 0x06
+#define MSG_TYPE_REQUEST_TEMPERATURE_CONFIG 0x07
+#define MSG_TYPE_REQUEST_SMARTKNOB_CONFIG 0x08
+#define MSG_TYPE_REQUEST_STATE 0x09
+#define MSG_TYPE_HAPTICS_CONFIGURED_EVENT 0x10
+#define MSG_TYPE_LIGHTING_CONFIGURED_EVENT 0x11
+#define MSG_TYPE_TEMPERATURE_CONFIGURED_EVENT 0x12
+#define MSG_TYPE_ANGLE_CHANGE_EVENT 0x13
+#define MSG_TYPE_DETENT_REACHED_EVENT 0x14
+#define MSG_TYPE_SNAP_POINT_REACHED_EVENT 0x15
+#define MSG_TYPE_END_STOP_REACHED_EVENT 0x16
+#define MSG_TYPE_SYSTEM_STARTUP_EVENT 0x17
+#define MSG_TYPE_MOTOR_CALIBRATION_EVENT 0x18
+#define MSG_TYPE_SENSOR_TEST_EVENT 0x19
+#define MSG_TYPE_TEMPERATURE_CHANGE_EVENT 0x1A
+#define MSG_TYPE_TMC_STATUS_EVENT 0x1B
+
+// Simple protocol structures
+typedef struct {
+    char config_id[32];
+    float angle;
+    uint32_t detent_count;
+    float strength;
+    float first_end_stop;
+    float second_end_stop;
+} SimpleHapticsConfig;
 
 // Message framing constants
 #define UART_START_BYTE 0xAA
@@ -39,22 +68,24 @@ public:
     void stop();
     
     // Send outgoing messages using nanopb
-    esp_err_t sendAngleChangeEvent(const PB_AngleChangeEvent& event);
-    esp_err_t sendDetentReachedEvent(const PB_DetentReachedEvent& event);
-    esp_err_t sendSnapPointReachedEvent(const PB_SnapPointReachedEvent& event);
-    esp_err_t sendEndStopReachedEvent(const PB_EndStopReachedEvent& event);
-    esp_err_t sendSystemStartupEvent(const PB_SystemStartupEvent& event);
-    esp_err_t sendMotorCalibrationEvent(const PB_MotorCalibrationEvent& event);
-    esp_err_t sendSensorTestEvent(const PB_SensorTestEvent& event);
-    esp_err_t sendTemperatureChangeEvent(const PB_TemperatureChangeEvent& event);
-    esp_err_t sendTMCStatusEvent(const PB_TMCStatusEvent& event);
+    // Send outgoing messages using simple protocol
+    esp_err_t sendSimpleEvent(uint8_t msgType, const void* data, size_t dataSize);
+    
+    // Send current haptics config back to requester
+    esp_err_t sendCurrentHapticsConfig();
     
     // Set callback functions for incoming messages
-    void setHapticsConfigCallback(void (*callback)(const PB_HapticsConfig&));
-    void setLightingConfigCallback(void (*callback)(const PB_LightingConfig&));
-    void setTemperatureConfigCallback(void (*callback)(const PB_TemperatureConfig&));
-    void setHapticEventCallback(void (*callback)(const PB_HapticEvent&));
-    void setLightEventCallback(void (*callback)(const PB_LightEvent&));
+    void setHapticsConfigCallback(void (*callback)(const SimpleHapticsConfig&));
+    void setLightingConfigCallback(void (*callback)(const void*)); // TODO: Define SimpleLightingConfig
+    void setTemperatureConfigCallback(void (*callback)(const void*)); // TODO: Define SimpleTemperatureConfig
+    void setHapticEventCallback(void (*callback)(const void*)); // TODO: Define SimpleHapticEvent
+    void setLightEventCallback(void (*callback)(const void*)); // TODO: Define SimpleLightEvent
+    
+    // Set callback function to get current haptics config
+    void setGetCurrentHapticsCallback(SimpleHapticsConfig (*callback)());
+    
+    // Helper function to convert Haptics to SimpleHapticsConfig
+    SimpleHapticsConfig convertHapticsToSimple(const Haptics& haptics);
 
 private:
     static constexpr const char* TAG = "UartComm";
@@ -78,11 +109,14 @@ private:
     bool in_message_;
     
     // Callback functions
-    void (*haptics_config_callback_)(const PB_HapticsConfig&) = nullptr;
-    void (*lighting_config_callback_)(const PB_LightingConfig&) = nullptr;
-    void (*temperature_config_callback_)(const PB_TemperatureConfig&) = nullptr;
-    void (*haptic_event_callback_)(const PB_HapticEvent&) = nullptr;
-    void (*light_event_callback_)(const PB_LightEvent&) = nullptr;
+    void (*haptics_config_callback_)(const SimpleHapticsConfig&) = nullptr;
+    void (*lighting_config_callback_)(const void*) = nullptr;
+    void (*temperature_config_callback_)(const void*) = nullptr;
+    void (*haptic_event_callback_)(const void*) = nullptr;
+    void (*light_event_callback_)(const void*) = nullptr;
+    
+    // Callback to get current haptics config
+    SimpleHapticsConfig (*get_current_haptics_callback_)() = nullptr;
     
     // Task function
     static void task_trampoline(void* arg);
@@ -94,10 +128,7 @@ private:
     uint8_t calculateChecksum(const uint8_t* data, size_t length);
     esp_err_t sendMessage(const uint8_t* data, size_t length);
     
-    // nanopb encoding/decoding helpers
-    template<typename T>
-    esp_err_t encodeAndSendMessage(const T& message, pb_size_t payload_type);
+    // Simple protocol decoding
+    SimpleHapticsConfig decodeHapticsConfigSimple(const uint8_t* data, size_t length);
     
-    // Message construction helpers
-    PB_FromSmartKnob createFromSmartKnobMessage(pb_size_t payload_type, const void* payload);
 };
