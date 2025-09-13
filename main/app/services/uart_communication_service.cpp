@@ -25,8 +25,9 @@ esp_err_t UartCommunicationService::initialize() {
     uart_config.rx_flow_ctrl_thresh = 0;
     uart_config.flags = {};
     
-    // Install UART driver
-    esp_err_t ret = uart_driver_install(UART_NUM, UART_BUFFER_SIZE * 2, 0, 0, NULL, 0);
+    // Install UART driver with proper TX buffer to prevent message queuing
+    // RX buffer: 2048 bytes, TX buffer: 512 bytes (smaller to prevent queuing)
+    esp_err_t ret = uart_driver_install(UART_NUM, UART_BUFFER_SIZE * 2, 512, 0, NULL, 0);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to install UART driver: %s", esp_err_to_name(ret));
         return ret;
@@ -341,17 +342,77 @@ esp_err_t UartCommunicationService::sendMessage(const uint8_t* data, size_t leng
         return ESP_ERR_INVALID_STATE;
     }
     
-    // Log outgoing data for debugging
-    ESP_LOGI(TAG, "Sending %d bytes: %02X %02X %02X %02X %02X %02X %02X %02X...", 
-             length,
-             length > 0 ? data[0] : 0,
-             length > 1 ? data[1] : 0,
-             length > 2 ? data[2] : 0,
-             length > 3 ? data[3] : 0,
-             length > 4 ? data[4] : 0,
-             length > 5 ? data[5] : 0,
-             length > 6 ? data[6] : 0,
-             length > 7 ? data[7] : 0);
+    // Flow control: check UART TX buffer space before sending
+    size_t tx_buffer_size = 0;
+    esp_err_t buffer_ret = uart_get_buffered_data_len(UART_NUM, &tx_buffer_size);
+    if (buffer_ret == ESP_OK && tx_buffer_size > 400) { // If TX buffer has more than 400 bytes (out of 512)
+        ESP_LOGW(TAG, "UART TX buffer nearly full (%zu/512 bytes), dropping message", tx_buffer_size);
+        return ESP_ERR_NO_MEM; // Drop the message instead of blocking
+    }
+    
+    // Log outgoing data for debugging (only occasionally to reduce noise)
+    static uint32_t send_count = 0;
+    if (++send_count % 100 == 0) {
+        ESP_LOGI(TAG, "Sending %d bytes: %02X %02X %02X %02X %02X %02X %02X %02X...", 
+                 length,
+                 length > 0 ? data[0] : 0,
+                 length > 1 ? data[1] : 0,
+                 length > 2 ? data[2] : 0,
+                 length > 3 ? data[3] : 0,
+                 length > 4 ? data[4] : 0,
+                 length > 5 ? data[5] : 0,
+                 length > 6 ? data[6] : 0,
+                 length > 7 ? data[7] : 0);
+    }
+    
+    int ret = uart_write_bytes(UART_NUM, data, length);
+    if (ret != length) {
+        ESP_LOGE(TAG, "Failed to send UART message");
+        return ESP_FAIL;
+    }
+    
+    // Small delay to prevent overwhelming the receiver
+    vTaskDelay(pdMS_TO_TICKS(1));
+    
+    return ESP_OK;
+}
+
+esp_err_t UartCommunicationService::sendMessageWithPriority(const uint8_t* data, size_t length, MessagePriority priority) {
+    if (!running_) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    
+    // Check UART TX buffer space
+    size_t tx_buffer_size = 0;
+    esp_err_t buffer_ret = uart_get_buffered_data_len(UART_NUM, &tx_buffer_size);
+    if (buffer_ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to get UART buffer size");
+        return ESP_FAIL;
+    }
+    
+    // Priority-based flow control: drop low-priority messages when buffer is getting full
+    if (shouldDropMessage(priority, tx_buffer_size)) {
+        static uint32_t dropped_count = 0;
+        if (++dropped_count % 50 == 0) {
+            ESP_LOGW(TAG, "Dropped %lu low-priority messages (buffer: %zu/512 bytes)", dropped_count, tx_buffer_size);
+        }
+        return ESP_ERR_NO_MEM;
+    }
+    
+    // Log outgoing data for debugging (only occasionally to reduce noise)
+    static uint32_t send_count = 0;
+    if (++send_count % 100 == 0) {
+        ESP_LOGI(TAG, "Sending %d bytes (priority %d): %02X %02X %02X %02X %02X %02X %02X %02X...", 
+                 length, priority,
+                 length > 0 ? data[0] : 0,
+                 length > 1 ? data[1] : 0,
+                 length > 2 ? data[2] : 0,
+                 length > 3 ? data[3] : 0,
+                 length > 4 ? data[4] : 0,
+                 length > 5 ? data[5] : 0,
+                 length > 6 ? data[6] : 0,
+                 length > 7 ? data[7] : 0);
+    }
     
     int ret = uart_write_bytes(UART_NUM, data, length);
     if (ret != length) {
@@ -390,6 +451,36 @@ esp_err_t UartCommunicationService::sendSimpleEvent(uint8_t msgType, const void*
     message_buffer[pos++] = UART_END_BYTE;
     
     return sendMessage(message_buffer, pos);
+}
+
+esp_err_t UartCommunicationService::sendSimpleEventWithPriority(uint8_t msgType, const void* data, size_t dataSize) {
+    if (!running_) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    
+    // Get message priority
+    MessagePriority priority = getMessagePriority(msgType);
+    
+    // Create simple protocol message: [START_BYTE][MSG_TYPE][DATA_LENGTH][DATA...][CHECKSUM][END_BYTE]
+    uint8_t message_buffer[UART_MAX_MESSAGE_SIZE];
+    size_t pos = 0;
+    
+    message_buffer[pos++] = UART_START_BYTE;
+    message_buffer[pos++] = msgType;
+    message_buffer[pos++] = dataSize;
+    
+    if (dataSize > 0 && data != nullptr) {
+        memcpy(message_buffer + pos, data, dataSize);
+        pos += dataSize;
+    }
+    
+    // Calculate and add checksum
+    uint8_t checksum = calculateChecksum(message_buffer + 1, pos - 1);
+    message_buffer[pos++] = checksum;
+    
+    message_buffer[pos++] = UART_END_BYTE;
+    
+    return sendMessageWithPriority(message_buffer, pos, priority);
 }
 
 
@@ -485,5 +576,60 @@ esp_err_t UartCommunicationService::sendCurrentHapticsConfig() {
     offset += 4;
     
     // Send as haptics config response (use same message type as incoming config)
-    return sendSimpleEvent(MSG_TYPE_HAPTICS_CONFIG, configData, offset);
+    return sendSimpleEventWithPriority(MSG_TYPE_HAPTICS_CONFIG, configData, offset);
+}
+
+// Priority-based message handling
+MessagePriority UartCommunicationService::getMessagePriority(uint8_t msgType) {
+    switch (msgType) {
+        // Critical priority - system events that must never be dropped
+        case MSG_TYPE_SYSTEM_STARTUP_EVENT:
+        case MSG_TYPE_MOTOR_CALIBRATION_EVENT:
+            return MSG_PRIORITY_CRITICAL;
+            
+        // High priority - config responses and important events
+        case MSG_TYPE_HAPTICS_CONFIG:
+        case MSG_TYPE_LIGHTING_CONFIG:
+        case MSG_TYPE_TEMPERATURE_CONFIG:
+        case MSG_TYPE_SMARTKNOB_CONFIG:
+        case MSG_TYPE_HAPTICS_CONFIGURED_EVENT:
+        case MSG_TYPE_LIGHTING_CONFIGURED_EVENT:
+        case MSG_TYPE_TEMPERATURE_CONFIGURED_EVENT:
+            return MSG_PRIORITY_HIGH;
+            
+        // Medium priority - user interaction events
+        case MSG_TYPE_DETENT_REACHED_EVENT:
+        case MSG_TYPE_SNAP_POINT_REACHED_EVENT:
+        case MSG_TYPE_END_STOP_REACHED_EVENT:
+        case MSG_TYPE_TEMPERATURE_CHANGE_EVENT:
+        case MSG_TYPE_TMC_STATUS_EVENT:
+            return MSG_PRIORITY_MEDIUM;
+            
+        // Low priority - frequent events that can be dropped
+        case MSG_TYPE_ANGLE_CHANGE_EVENT:
+        default:
+            return MSG_PRIORITY_LOW;
+    }
+}
+
+bool UartCommunicationService::shouldDropMessage(MessagePriority priority, size_t tx_buffer_size) {
+    // Define thresholds for each priority level
+    switch (priority) {
+        case MSG_PRIORITY_CRITICAL:
+            // Never drop critical messages
+            return false;
+            
+        case MSG_PRIORITY_HIGH:
+            // Drop high priority only when buffer is very full (>450/512 bytes)
+            return tx_buffer_size > 450;
+            
+        case MSG_PRIORITY_MEDIUM:
+            // Drop medium priority when buffer is getting full (>350/512 bytes)
+            return tx_buffer_size > 350;
+            
+        case MSG_PRIORITY_LOW:
+        default:
+            // Drop low priority messages early (>200/512 bytes)
+            return tx_buffer_size > 200;
+    }
 }

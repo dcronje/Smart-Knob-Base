@@ -35,6 +35,14 @@
 #define MSG_TYPE_TEMPERATURE_CHANGE_EVENT 0x1A
 #define MSG_TYPE_TMC_STATUS_EVENT 0x1B
 
+// Message priority levels (higher number = higher priority)
+typedef enum {
+    MSG_PRIORITY_LOW = 1,      // Angle change events (can be dropped)
+    MSG_PRIORITY_MEDIUM = 2,    // Temperature changes, detent events
+    MSG_PRIORITY_HIGH = 3,      // Config responses, calibration events
+    MSG_PRIORITY_CRITICAL = 4   // System startup, error events
+} MessagePriority;
+
 // Simple protocol structures
 typedef struct {
     char config_id[32];
@@ -70,6 +78,9 @@ public:
     // Send outgoing messages using nanopb
     // Send outgoing messages using simple protocol
     esp_err_t sendSimpleEvent(uint8_t msgType, const void* data, size_t dataSize);
+    
+    // Send outgoing messages with priority-based flow control
+    esp_err_t sendSimpleEventWithPriority(uint8_t msgType, const void* data, size_t dataSize);
     
     // Send current haptics config back to requester
     esp_err_t sendCurrentHapticsConfig();
@@ -127,6 +138,11 @@ private:
     void processMessage(const uint8_t* data, size_t length);
     uint8_t calculateChecksum(const uint8_t* data, size_t length);
     esp_err_t sendMessage(const uint8_t* data, size_t length);
+    
+    // Priority-based message handling
+    MessagePriority getMessagePriority(uint8_t msgType);
+    bool shouldDropMessage(MessagePriority priority, size_t tx_buffer_size);
+    esp_err_t sendMessageWithPriority(const uint8_t* data, size_t length, MessagePriority priority);
     
     // Simple protocol decoding
     SimpleHapticsConfig decodeHapticsConfigSimple(const uint8_t* data, size_t length);

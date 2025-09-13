@@ -72,6 +72,15 @@ void EventDispatcherService::onAngleChange(float angle, float global_angle, int3
     EventDispatcherService* instance = getInstance();
     if (!instance || !instance->uart_service_ || !instance->motor_service_) return;
     
+    // Throttle angle change events to prevent flooding
+    static uint32_t last_angle_event_time = 0;
+    uint32_t current_time = esp_timer_get_time() / 1000; // Convert to milliseconds
+    
+    if (current_time - last_angle_event_time < 50) { // Only send every 50ms
+        return;
+    }
+    last_angle_event_time = current_time;
+    
     // Simple protocol: pack angle change data
     struct {
         float angle;
@@ -82,7 +91,7 @@ void EventDispatcherService::onAngleChange(float angle, float global_angle, int3
         float angle_past_item;
     } event_data = {angle, global_angle, item_index, prev_item_index, rotation_direction, angle_past_item};
     
-    instance->uart_service_->sendSimpleEvent(MSG_TYPE_ANGLE_CHANGE_EVENT, &event_data, sizeof(event_data));
+    instance->uart_service_->sendSimpleEventWithPriority(MSG_TYPE_ANGLE_CHANGE_EVENT, &event_data, sizeof(event_data));
 }
 
 void EventDispatcherService::onDetentReached(float angle, float global_angle, int32_t item_index, 
@@ -100,7 +109,7 @@ void EventDispatcherService::onDetentReached(float angle, float global_angle, in
         float angle_past_item;
     } event_data = {angle, global_angle, item_index, prev_item_index, rotation_direction, angle_past_item};
     
-    instance->uart_service_->sendSimpleEvent(MSG_TYPE_DETENT_REACHED_EVENT, &event_data, sizeof(event_data));
+    instance->uart_service_->sendSimpleEventWithPriority(MSG_TYPE_DETENT_REACHED_EVENT, &event_data, sizeof(event_data));
 }
 
 void EventDispatcherService::onSnapPointReached(float angle, float global_angle, int32_t item_index, 
@@ -118,7 +127,7 @@ void EventDispatcherService::onSnapPointReached(float angle, float global_angle,
         float angle_past_item;
     } event_data = {angle, global_angle, item_index, prev_item_index, rotation_direction, angle_past_item};
     
-    instance->uart_service_->sendSimpleEvent(MSG_TYPE_SNAP_POINT_REACHED_EVENT, &event_data, sizeof(event_data));
+    instance->uart_service_->sendSimpleEventWithPriority(MSG_TYPE_SNAP_POINT_REACHED_EVENT, &event_data, sizeof(event_data));
 }
 
 void EventDispatcherService::onEndStopReached(float angle, float global_angle, int32_t item_index, 
@@ -136,7 +145,7 @@ void EventDispatcherService::onEndStopReached(float angle, float global_angle, i
         float angle_past_item;
     } event_data = {angle, global_angle, item_index, prev_item_index, rotation_direction, angle_past_item};
     
-    instance->uart_service_->sendSimpleEvent(MSG_TYPE_END_STOP_REACHED_EVENT, &event_data, sizeof(event_data));
+    instance->uart_service_->sendSimpleEventWithPriority(MSG_TYPE_END_STOP_REACHED_EVENT, &event_data, sizeof(event_data));
 }
 
 // Temperature event handler
@@ -150,7 +159,7 @@ void EventDispatcherService::onTemperatureChange(float temperature, TemperatureS
         uint32_t status;
     } event_data = {temperature, static_cast<uint32_t>(status)};
     
-    instance->uart_service_->sendSimpleEvent(MSG_TYPE_TEMPERATURE_CHANGE_EVENT, &event_data, sizeof(event_data));
+    instance->uart_service_->sendSimpleEventWithPriority(MSG_TYPE_TEMPERATURE_CHANGE_EVENT, &event_data, sizeof(event_data));
 }
 
 // Motor calibration and sensor test event methods
