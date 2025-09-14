@@ -3,18 +3,18 @@ import { useGetHapticsConfigQuery, useSetHapticsConfigMutation } from '../hooks/
 
 export const HapticsConfigTab = () => {
   const [formData, setFormData] = useState({
-    configId: 'TEST_CFG',
-    angle: 180,
-    detentCount: 64,
+    configId: '',
+    angle: 0,
+    detentCount: null as number | null,
     snapDetents: false,
-    strength: 1.5,
+    strength: null as number | null,
     firstEndStop: null as number | null,
     secondEndStop: null as number | null,
     globalAngleRevolutionsOffset: null as number | null,
   })
 
   // Get current config
-  const { data: currentConfig } = useGetHapticsConfigQuery({
+  const { data: currentConfig, loading: configLoading, error: configError } = useGetHapticsConfigQuery({
     variables: { deviceId: "default-device" }
   })
 
@@ -59,43 +59,62 @@ export const HapticsConfigTab = () => {
       setFormData({
         configId: 'LOADED_CFG',
         angle: config.angle,
-        detentCount: config.detentCount || 64,
+        detentCount: config.detentCount || null,
         snapDetents: config.snapDetents || false,
-        strength: config.strength || 1.5,
-        firstEndStop: config.firstEndStop,
-        secondEndStop: config.secondEndStop,
-        globalAngleRevolutionsOffset: config.globalAngleRevolutionsOffset,
+        strength: config.strength || null,
+        firstEndStop: config.firstEndStop || null,
+        secondEndStop: config.secondEndStop || null,
+        globalAngleRevolutionsOffset: config.globalAngleRevolutionsOffset || null,
       })
     }
   }
 
   return (
     <div className="haptics-config">
-      <div className="config-section">
-        <h3>Haptics Configuration</h3>
-        
-        {/* Current Config Display */}
-        {currentConfig?.currentHapticsConfig && (
-          <div className="current-config">
-            <h4>Current Configuration</h4>
-            <div className="config-display">
-              <p><strong>Angle:</strong> {currentConfig.currentHapticsConfig.angle}°</p>
-              <p><strong>Detents:</strong> {currentConfig.currentHapticsConfig.detentCount || 'None'}</p>
-              <p><strong>Snap Detents:</strong> {currentConfig.currentHapticsConfig.snapDetents ? 'Yes' : 'No'}</p>
-              <p><strong>Strength:</strong> {currentConfig.currentHapticsConfig.strength || 'Default'}</p>
-              <p><strong>Active:</strong> {currentConfig.currentHapticsConfig.isActive ? 'Yes' : 'No'}</p>
-            </div>
-            <button 
-              type="button" 
-              onClick={loadCurrentConfig}
-              className="load-button"
-            >
-              Load Current Config
-            </button>
-          </div>
-        )}
-        
-        {/* Configuration Form */}
+      <h3>Haptics Configuration</h3>
+      
+      {/* Current Config Display */}
+      {configLoading && (
+        <div className="config-status">
+          <p>Loading current configuration...</p>
+        </div>
+      )}
+      
+      {configError && (
+        <div className="config-status error">
+          <p>Error loading configuration: {configError.message}</p>
+        </div>
+      )}
+      
+      {currentConfig?.currentHapticsConfig && (
+        <div className="current-config-display">
+          <p><strong>Angle:</strong> {currentConfig.currentHapticsConfig.angle}°</p>
+          <p><strong>Detents:</strong> {currentConfig.currentHapticsConfig.detentCount || 'None'}</p>
+          <p><strong>Snap Detents:</strong> {currentConfig.currentHapticsConfig.snapDetents ? 'Yes' : 'No'}</p>
+          <p><strong>Strength:</strong> {currentConfig.currentHapticsConfig.strength || 'Default'}</p>
+          <p><strong>Active:</strong> {currentConfig.currentHapticsConfig.isActive ? 'Yes' : 'No'}</p>
+        </div>
+      )}
+      
+      {!currentConfig?.currentHapticsConfig && !configLoading && !configError && (
+        <div className="config-status">
+          <p>No configuration data available</p>
+        </div>
+      )}
+      
+      <button 
+        type="button" 
+        onClick={loadCurrentConfig}
+        className="load-button"
+        disabled={configLoading}
+      >
+        {configLoading ? 'Loading...' : 
+         configError ? 'Retry Fetching Config' :
+         currentConfig?.currentHapticsConfig ? 'Refetch Config' : 'Load Current Config'}
+      </button>
+      
+      {/* Configuration Form - Only show if we have current config */}
+      {currentConfig?.currentHapticsConfig && !configError && (
         <form onSubmit={handleSubmit} className="config-form">
           <div className="form-group">
             <label htmlFor="configId">Configuration ID:</label>
@@ -208,7 +227,7 @@ export const HapticsConfigTab = () => {
             {loading ? 'Updating...' : 'Update Haptics Configuration'}
           </button>
         </form>
-      </div>
+      )}
     </div>
   )
 }

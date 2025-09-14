@@ -1,6 +1,4 @@
 import React, { useState } from 'react'
-import { HapticsConfigTab } from './HapticsConfigTab'
-import { LightingConfigTab } from './LightingConfigTab'
 import { MotorConfigTab } from './MotorConfigTab'
 import { TemperatureConfigTab } from './TemperatureConfigTab'
 
@@ -9,30 +7,24 @@ interface ConfigPanelProps {
   onClose: () => void
 }
 
-type TabType = 'haptics' | 'lighting' | 'motor' | 'temperature'
+type TabType = 'motor' | 'temperature'
 
 export const ConfigPanel = ({ isOpen, onClose }: ConfigPanelProps) => {
-  const [activeTab, setActiveTab] = useState<TabType>('haptics')
+  const [activeTab, setActiveTab] = useState<TabType>('motor')
 
   const tabs = [
-    { id: 'haptics' as TabType, label: 'Haptics', icon: '🎛️' },
-    { id: 'lighting' as TabType, label: 'Lighting', icon: '💡' },
     { id: 'motor' as TabType, label: 'Motor', icon: '⚙️' },
     { id: 'temperature' as TabType, label: 'Temperature', icon: '🌡️' },
   ]
 
   const renderTabContent = () => {
     switch (activeTab) {
-      case 'haptics':
-        return <HapticsConfigTab />
-      case 'lighting':
-        return <LightingConfigTab />
       case 'motor':
         return <MotorConfigTab />
       case 'temperature':
         return <TemperatureConfigTab />
       default:
-        return <HapticsConfigTab />
+        return <MotorConfigTab />
     }
   }
 
@@ -51,13 +43,6 @@ export const ConfigPanel = ({ isOpen, onClose }: ConfigPanelProps) => {
         {/* Header */}
         <div className="config-header">
           <h2>Configuration</h2>
-          <button 
-            className="close-button"
-            onClick={onClose}
-            title="Close"
-          >
-            ×
-          </button>
         </div>
         
         {/* Tabs */}

@@ -1,16 +1,23 @@
 import { useEffect, useState } from 'react'
 import { useEventsSubscription } from '../hooks/api'
-import { SettingsIcon } from './SettingsIcon'
+import { DetentsTestScreen } from './screens/DetentsTestScreen'
+import { DetentsTestConfigPanel } from './screens/DetentsTestConfigPanel'
+import { useDetentsTestConfig } from './screens/useDetentsTestConfig'
 import { ConfigPanel } from './ConfigPanel'
 import './MainLayout.css'
 
+type DisplayType = 'default' | 'detents-test'
+
 export const MainLayout = () => {
-  const [isConfigOpen, setIsConfigOpen] = useState(false)
+  const [displayType, setDisplayType] = useState<DisplayType>('default')
   const [state, setState] = useState<any>({
     angle: 0,
     globalAngle: 0,
     temperature: 0,
   })
+
+  // Always call the hook to avoid conditional hook calls
+  const detentsTestConfig = useDetentsTestConfig()
   
   // Subscribe to events for real-time angle updates
   const { data: eventsData } = useEventsSubscription()
@@ -46,24 +53,16 @@ export const MainLayout = () => {
     }
   }, [eventsData])
   
-  return (
-    <div className="main-layout">
-      {/* Main Content */}
-      <div className="main-content">
-        {/* Config Button */}
-        <button 
-          className="config-button"
-          onClick={() => setIsConfigOpen(true)}
-          title="Settings"
-        >
-          <SettingsIcon />
-        </button>
-        
-        {/* Circular Display */}
-        <div className="circular-display">
+  const renderDisplay = () => {
+    switch (displayType) {
+      case 'detents-test':
+        return <DetentsTestScreen />
+      case 'default':
+      default:
+        return (
           <div className="circle-container">
             <svg className="circle-svg" viewBox="0 0 200 200">
-              {/* Circle background */}
+              {/* Simple circle background */}
               <circle
                 cx="100"
                 cy="100"
@@ -72,55 +71,60 @@ export const MainLayout = () => {
                 stroke="#333"
                 strokeWidth="2"
               />
-              
-              {/* Angle notch - calculated position on circle edge */}
-              {(() => {
-                const centerX = 100;
-                const centerY = 100;
-                const radius = 90;
-                const angleRad = (state.angle * Math.PI) / 180;
-                
-                // Calculate outer and inner points of the notch
-                const outerX = centerX + radius * Math.sin(angleRad);
-                const outerY = centerY - radius * Math.cos(angleRad);
-                const innerX = centerX + (radius - 15) * Math.sin(angleRad);
-                const innerY = centerY - (radius - 15) * Math.cos(angleRad);
-                
-                return (
-                  <line
-                    x1={innerX}
-                    y1={innerY}
-                    x2={outerX}
-                    y2={outerY}
-                    stroke="#00ff00"
-                    strokeWidth="4"
-                  />
-                );
-              })()}
-              
-              {/* Center dot */}
-              <circle
-                cx="100"
-                cy="100"
-                r="4"
-                fill="#00ff00"
-              />
             </svg>
-            
-            {/* Angle Display */}
-            <div className="angle-display">
-              <div className="current-angle">{state.angle.toFixed(1)}°</div>
-              <div className="global-angle">Global: {state.globalAngle.toFixed(1)}°</div>
-            </div>
           </div>
+        )
+    }
+  }
+
+  return (
+    <div className="main-layout">
+      {/* Left Panel - Screen Selector & Config */}
+      <div className="left-panel">
+        <div className="screen-selector">
+          <label htmlFor="display-type">Display Type:</label>
+          <select
+            id="display-type"
+            value={displayType}
+            onChange={(e) => setDisplayType(e.target.value as DisplayType)}
+            className="display-type-dropdown"
+          >
+            <option value="default">Default</option>
+            <option value="detents-test">Detents Test</option>
+          </select>
+        </div>
+        
+        {/* Screen-specific Configuration */}
+        {displayType === 'detents-test' && (
+          <DetentsTestConfigPanel
+            config={detentsTestConfig.config}
+            configId={detentsTestConfig.configId}
+            configLoading={detentsTestConfig.configLoading}
+            lastSendError={detentsTestConfig.lastSendError}
+            lastSendSuccess={detentsTestConfig.lastSendSuccess}
+            onConfigChange={detentsTestConfig.handleConfigChange}
+            onRetry={detentsTestConfig.retrySendConfig}
+          />
+        )}
+      </div>
+      
+      {/* Center Panel - Header + Main Content */}
+      <div className="center-panel">
+        {/* Header Space for warnings/messages */}
+        <div className="center-header">
+          {/* Future: warnings, messages, status */}
+        </div>
+        
+        {/* Main Content - Circle */}
+        <div className="main-content">
+          {renderDisplay()}
         </div>
       </div>
       
-      {/* Config Panel */}
-      <ConfigPanel 
-        isOpen={isConfigOpen}
-        onClose={() => setIsConfigOpen(false)}
-      />
+      {/* Right Panel - Global Config */}
+      <div className="right-panel">
+        <ConfigPanel isOpen={true} onClose={() => {}} />
+      </div>
     </div>
   )
 }

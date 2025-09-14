@@ -1,0 +1,101 @@
+.detents-test-config-panel {
+  width: 100%;
+  margin-top: 15px;
+  box-sizing: border-box;
+}
+
+/* Config status indicator */
+.config-status {
+  margin-bottom: 15px;
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  text-align: center;
+}
+
+.status-sending {
+  color: #ffaa00;
+  background: rgba(255, 170, 0, 0.1);
+}
+
+.status-ready {
+  color: #00ff00;
+  background: rgba(0, 255, 0, 0.1);
+}
+
+.status-error-container {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+}
+
+.status-error {
+  color: #ff6b6b;
+  background: rgba(255, 107, 107, 0.1);
+}
+
+.retry-button {
+  background: #00ff00;
+  color: #000;
+  border: none;
+  padding: 8px 16px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: bold;
+  transition: background 0.2s ease;
+}
+
+.retry-button:hover:not(:disabled) {
+  background: #00cc00;
+}
+
+.retry-button:disabled {
+  background: #666;
+  color: #999;
+  cursor: not-allowed;
+}
+
+.status-pending {
+  color: #888;
+  background: rgba(136, 136, 136, 0.1);
+}
+
+/* Config ID display */
+.config-id-display {
+  margin-bottom: 15px;
+  padding: 8px 12px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 14px;
+  text-align: center;
+}
+
+.config-id-label {
+  color: #888;
+  margin-right: 8px;
+}
+
+.config-id-value {
+  color: #00ff00;
+  font-family: 'Courier New', monospace;
+  font-weight: bold;
+  letter-spacing: 1px;
+}
+
+/* Form field overrides for constrained space */
+.detents-test-config-panel .form-group {
+  margin-bottom: 12px;
+}
+
+.detents-test-config-panel .form-group label {
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+
+.detents-test-config-panel .form-group input {
+  padding: 6px 10px;
+  font-size: 13px;
+}

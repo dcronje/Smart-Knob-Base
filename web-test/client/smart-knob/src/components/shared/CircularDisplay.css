@@ -1,0 +1,44 @@
+.circular-display {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.circle-container {
+  position: relative;
+  width: 300px;
+  height: 300px;
+}
+
+.circle-svg {
+  width: 100%;
+  height: 100%;
+}
+
+.angle-display {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  color: white;
+  pointer-events: none;
+}
+
+.current-angle {
+  font-size: 24px;
+  font-weight: bold;
+  margin-bottom: 8px;
+}
+
+.global-angle {
+  font-size: 14px;
+  color: #888;
+  margin-bottom: 4px;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: #888;
+}

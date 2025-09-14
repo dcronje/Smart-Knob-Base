@@ -300,6 +300,8 @@ export type HapticsConfig = Config & {
 export type HapticsConfigInput = {
   /** Starting angle in degrees */
   angle: Scalars['Float']['input'];
+  /** Configuration identifier (max 10 characters) */
+  configId?: InputMaybe<Scalars['String']['input']>;
   /** Number of detents */
   detentCount?: InputMaybe<Scalars['Int']['input']>;
   /** First end stop angle in degrees */

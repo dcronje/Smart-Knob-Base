@@ -1,48 +1,98 @@
 /* Main Layout Styles */
 .main-layout {
-  position: relative;
   width: 100vw;
   height: 100vh;
   background: linear-gradient(135deg, #1e1e1e 0%, #2d2d2d 100%);
+  display: grid;
+  grid-template-columns: 320px 1fr 400px;
+  grid-template-rows: 1fr;
   overflow: hidden;
 }
 
+/* Left Panel - Screen Selector & Config */
+.left-panel {
+  background: rgba(255, 255, 255, 0.05);
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.screen-selector {
+  margin-bottom: 20px;
+}
+
+.screen-selector label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 14px;
+  color: white;
+  font-weight: 500;
+}
+
+.display-type-dropdown {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid #555;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  color: white;
+  font-size: 14px;
+}
+
+.display-type-dropdown:focus {
+  outline: none;
+  border-color: #00ff00;
+  box-shadow: 0 0 0 2px rgba(0, 255, 0, 0.2);
+}
+
+.display-type-dropdown option {
+  background: #1a1a2e;
+  color: white;
+}
+
+/* Center Panel - Header + Main Content */
+.center-panel {
+  display: flex;
+  flex-direction: column;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.center-header {
+  height: 60px;
+  background: rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  /* Future: warnings, messages, status */
+}
+
 .main-content {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   position: relative;
+}
+
+/* Right Panel - Global Config */
+.right-panel {
+  background: rgba(255, 255, 255, 0.05);
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+/* Circle Display */
+.circle-container {
+  position: relative;
+  width: 300px;
+  height: 300px;
+}
+
+.circle-svg {
   width: 100%;
   height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-/* Config Button */
-.config-button {
-  position: absolute;
-  top: 20px;
-  right: 20px;
-  width: 50px;
-  height: 50px;
-  border: none;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.3s ease;
-  backdrop-filter: blur(10px);
-  z-index: 10;
-}
-
-.config-button:hover {
-  background: rgba(255, 255, 255, 0.2);
-  transform: scale(1.1);
-}
-
-.config-button:active {
-  transform: scale(0.95);
+  filter: drop-shadow(0 0 20px rgba(0, 255, 0, 0.3));
 }
 
 /* Circular Display */
@@ -93,32 +143,20 @@
 }
 
 /* Config Panel */
-.config-backdrop {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
+/* Right Panel Config Panel Overrides */
+.right-panel .config-panel {
+  position: static;
+  width: auto;
   height: 100%;
-  background: rgba(0, 0, 0, 0.5);
-  z-index: 100;
-  backdrop-filter: blur(5px);
-}
-
-.config-panel {
-  position: fixed;
-  top: 0;
-  right: -400px;
-  width: 400px;
-  height: 100%;
-  background: #2a2a2a;
-  border-left: 1px solid #444;
-  transition: right 0.3s ease;
-  z-index: 101;
+  background: transparent;
+  border: none;
+  transition: none;
+  z-index: auto;
   overflow-y: auto;
 }
 
-.config-panel.open {
-  right: 0;
+.right-panel .config-backdrop {
+  display: none;
 }
 
 .config-header {
@@ -211,24 +249,44 @@
 }
 
 /* Current Config Display */
-.current-config {
-  background: #333;
-  border: 1px solid #444;
-  border-radius: 8px;
-  padding: 15px;
-  margin-bottom: 20px;
+.current-config-display {
+  background: rgba(0, 255, 0, 0.1);
+  border: 1px solid rgba(0, 255, 0, 0.3);
+  border-radius: 6px;
+  padding: 12px;
+  margin-bottom: 15px;
+  width: 100%;
+  box-sizing: border-box;
 }
 
-.current-config h4 {
-  color: #00ff00;
-  margin: 0 0 10px 0;
-  font-size: 14px;
-}
-
-.config-display p {
+.current-config-display p {
   color: #ccc;
   margin: 5px 0;
   font-size: 14px;
+}
+
+/* Config Status Messages */
+.config-status {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  padding: 12px;
+  margin-bottom: 15px;
+}
+
+.config-status p {
+  color: #ccc;
+  margin: 0;
+  font-size: 14px;
+}
+
+.config-status.error {
+  background: rgba(255, 0, 0, 0.1);
+  border-color: rgba(255, 0, 0, 0.3);
+}
+
+.config-status.error p {
+  color: #ff6b6b;
 }
 
 .load-button {
@@ -240,25 +298,33 @@
   cursor: pointer;
   font-size: 12px;
   font-weight: bold;
-  margin-top: 10px;
+  margin-bottom: 15px;
   transition: background 0.2s ease;
 }
 
-.load-button:hover {
+.load-button:hover:not(:disabled) {
   background: #00cc00;
+}
+
+.load-button:disabled {
+  background: #666;
+  color: #999;
+  cursor: not-allowed;
 }
 
 /* Forms */
 .config-form {
   display: flex;
   flex-direction: column;
-  gap: 15px;
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .form-group {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 3px;
 }
 
 .form-group label {
@@ -356,43 +422,20 @@
   margin-top: 5px;
 }
 
-/* PID Section */
-.pid-section {
-  background: #333;
-  border: 1px solid #444;
-  border-radius: 8px;
-  padding: 15px;
-  margin: 10px 0;
-}
-
-.pid-section h4 {
-  color: #00ff00;
-  margin: 0 0 15px 0;
-  font-size: 14px;
-}
-
-.pid-display {
-  margin-top: 10px;
-}
-
-.pid-display p {
-  color: #ccc;
-  margin: 2px 0;
-  font-size: 12px;
-}
+/* PID Section - removed nested styling */
 
 /* Temperature Status */
 .temperature-status {
-  background: #333;
-  border: 1px solid #444;
-  border-radius: 8px;
-  padding: 15px;
-  margin: 10px 0;
+  background: rgba(0, 255, 0, 0.05);
+  border: 1px solid rgba(0, 255, 0, 0.2);
+  border-radius: 6px;
+  padding: 12px;
+  margin: 15px 0;
 }
 
 .temperature-status h4 {
   color: #00ff00;
-  margin: 0 0 15px 0;
+  margin: 0 0 10px 0;
   font-size: 14px;
 }
 
@@ -480,3 +523,5 @@
 .config-content::-webkit-scrollbar-thumb:hover {
   background: #666;
 }
+
+
