@@ -33,13 +33,8 @@ private:
     
     // Motor event handlers
     static void onAngleChange(float angle, float global_angle, int32_t item_index, 
-                             int32_t prev_item_index, int32_t rotation_direction, float angle_past_item);
-    static void onDetentReached(float angle, float global_angle, int32_t item_index, 
-                               int32_t prev_item_index, int32_t rotation_direction, float angle_past_item);
-    static void onSnapPointReached(float angle, float global_angle, int32_t item_index, 
-                                 int32_t prev_item_index, int32_t rotation_direction, float angle_past_item);
-    static void onEndStopReached(float angle, float global_angle, int32_t item_index, 
-                                int32_t prev_item_index, int32_t rotation_direction, float angle_past_item);
+                             int32_t prev_item_index, int32_t rotation_direction, float angle_past_item,
+                             bool is_out_of_bounds, bool snap_detents);
     
     // Temperature event handler
     static void onTemperatureChange(float temperature, TemperatureStatus status);

@@ -794,18 +794,6 @@ void SimpleFOCMotorService::setAngleChangeCallback(AngleChangeCallback callback)
     angle_change_callback_ = callback;
 }
 
-void SimpleFOCMotorService::setDetentReachedCallback(DetentReachedCallback callback) {
-    detent_reached_callback_ = callback;
-}
-
-void SimpleFOCMotorService::setSnapPointReachedCallback(SnapPointReachedCallback callback) {
-    snap_point_reached_callback_ = callback;
-}
-
-void SimpleFOCMotorService::setEndStopReachedCallback(EndStopReachedCallback callback) {
-    end_stop_reached_callback_ = callback;
-}
-
 void SimpleFOCMotorService::generateEvents(LoopValues values) {
     // Use the already jitter-compensated values from getLoopValues()
     // These values are already filtered: actualAngle only changes when velocity > 10°/s OR angle change > 0.3°
@@ -821,79 +809,38 @@ void SimpleFOCMotorService::generateEvents(LoopValues values) {
     // Check if the already-filtered values have changed and throttle to every 50ms
     bool values_changed = abs(currentAngle - last_angle) > error || abs(currentGlobalAngle - last_global_angle) > error;
     
+    // Always send angle change events when values change, with all necessary data
     if (values_changed && (current_time - last_angle_event_time > 50)) {
         if (angle_change_callback_) {
-            float angle_past_item = getDistanceFromCenterOfClosestHapticItem(values);
+            // Calculate angle past item - different logic for in-bounds vs out-of-bounds
+            float angle_past_item = 0.0f;
+            bool currently_out_of_bounds = isOutOfBounds(values);
+            
+            if (currently_out_of_bounds) {
+                // Calculate distance from the actual end stop we're past
+                float globalAngle = values.globalAngle;
+                
+                if (globalAngle < firstEndStopAngle_) {
+                    // Past first end stop (rotated counter-clockwise past it)
+                    angle_past_item = firstEndStopAngle_ - globalAngle;
+                } else if (globalAngle > secondEndStopAngle_) {
+                    // Past second end stop (rotated clockwise past it)
+                    angle_past_item = globalAngle - secondEndStopAngle_;
+                }
+            } else {
+                // Calculate distance from closest detent center
+                angle_past_item = getDistanceFromCenterOfClosestHapticItem(values);
+            }
+            
+            // Send single angle change event with all data needed for frontend logic
             angle_change_callback_(values.angle, values.globalAngle, current_item_index_, 
-                                 last_item_index_, static_cast<int32_t>(values.direction), angle_past_item);
+                                 last_item_index_, static_cast<int32_t>(values.direction), 
+                                 angle_past_item, currently_out_of_bounds, snapDetents_);
         }
         last_angle_event_time = current_time;
         last_angle = currentAngle;
         last_global_angle = currentGlobalAngle;
     }
-    
-    // Generate detent/snap/end stop events when item index changes
-    if (current_item_index_ != last_item_index_ && last_item_index_ != -1) {
-        float angle_past_item = getDistanceFromCenterOfClosestHapticItem(values);
-        
-        if (isOutOfBounds(values)) {
-            // End stop reached - calculate distance from actual end stop
-            if (end_stop_reached_callback_) {
-                float end_stop_angle_past = 0.0f;
-                float globalAngle = values.globalAngle;
-                
-                if (globalAngle < firstEndStopAngle_) {
-                    // Past first end stop (rotated counter-clockwise past it)
-                    end_stop_angle_past = firstEndStopAngle_ - globalAngle;
-                } else if (globalAngle > secondEndStopAngle_) {
-                    // Past second end stop (rotated clockwise past it)
-                    end_stop_angle_past = globalAngle - secondEndStopAngle_;
-                }
-                
-                end_stop_reached_callback_(values.angle, values.globalAngle, current_item_index_,
-                                         last_item_index_, static_cast<int32_t>(values.direction), end_stop_angle_past);
-            }
-        } else if (snapDetents_) {
-            // Snap point reached
-            if (snap_point_reached_callback_) {
-                snap_point_reached_callback_(values.angle, values.globalAngle, current_item_index_,
-                                           last_item_index_, static_cast<int32_t>(values.direction), angle_past_item);
-            }
-        } else {
-            // Detent reached - use exact detent center angle instead of current angle
-            if (detent_reached_callback_) {
-                float detent_center_angle = getCenterOfClosestHapticItem(values);
-                detent_reached_callback_(detent_center_angle, values.globalAngle, current_item_index_,
-                                       last_item_index_, static_cast<int32_t>(values.direction), angle_past_item);
-            }
-        }
-    }
-    
-    // Generate end stop events continuously while out of bounds (for visual feedback)
-    static bool was_out_of_bounds = false;
-    bool currently_out_of_bounds = isOutOfBounds(values);
-    
-    if (currently_out_of_bounds && (!was_out_of_bounds || values_changed)) {
-        // Send end stop event while out of bounds for visual feedback
-        if (end_stop_reached_callback_) {
-            // Calculate distance from the actual end stop we're past
-            float angle_past_item = 0.0f;
-            float globalAngle = values.globalAngle;
-            
-            if (globalAngle < firstEndStopAngle_) {
-                // Past first end stop (rotated counter-clockwise past it)
-                angle_past_item = firstEndStopAngle_ - globalAngle;
-            } else if (globalAngle > secondEndStopAngle_) {
-                // Past second end stop (rotated clockwise past it)
-                angle_past_item = globalAngle - secondEndStopAngle_;
-            }
-            
-            end_stop_reached_callback_(values.angle, values.globalAngle, current_item_index_,
-                                     last_item_index_, static_cast<int32_t>(values.direction), angle_past_item);
-        }
-    }
-    
-    was_out_of_bounds = currently_out_of_bounds;
 }
 
 bool SimpleFOCMotorService::setHaptics(Haptics haptics) {

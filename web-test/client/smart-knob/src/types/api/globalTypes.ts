@@ -57,6 +57,10 @@ export type AngleChangeEvent = Event & {
   timestamp: Scalars['DateTime']['output'];
   /** Event type for filtering */
   type: EventType;
+  /** Whether the knob is currently out of bounds (past end stops) */
+  isOutOfBounds: Scalars['Boolean']['output'];
+  /** Whether snap detents are enabled */
+  snapDetents: Scalars['Boolean']['output'];
 };
 
 export enum ApiScalarDataTypeEnum {

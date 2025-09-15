@@ -110,15 +110,9 @@ public:
     float applyTemperatureScaling(float torque);  // Apply temperature scaling to torque
     
     // ---- Event callbacks ----
-    typedef void (*AngleChangeCallback)(float angle, float global_angle, int32_t item_index, int32_t prev_item_index, int32_t rotation_direction, float angle_past_item);
-    typedef void (*DetentReachedCallback)(float angle, float global_angle, int32_t item_index, int32_t prev_item_index, int32_t rotation_direction, float angle_past_item);
-    typedef void (*SnapPointReachedCallback)(float angle, float global_angle, int32_t item_index, int32_t prev_item_index, int32_t rotation_direction, float angle_past_item);
-    typedef void (*EndStopReachedCallback)(float angle, float global_angle, int32_t item_index, int32_t prev_item_index, int32_t rotation_direction, float angle_past_item);
-    
+    typedef void (*AngleChangeCallback)(float angle, float global_angle, int32_t item_index, int32_t prev_item_index, int32_t rotation_direction, float angle_past_item, bool is_out_of_bounds, bool snap_detents);
+
     void setAngleChangeCallback(AngleChangeCallback callback);
-    void setDetentReachedCallback(DetentReachedCallback callback);
-    void setSnapPointReachedCallback(SnapPointReachedCallback callback);
-    void setEndStopReachedCallback(EndStopReachedCallback callback);
 
     // ---- Angle offset system ----
     void setOffsetAngle(float angle);           // Set virtual origin offset
@@ -223,9 +217,6 @@ private:
     
     // Event callbacks
     AngleChangeCallback angle_change_callback_{nullptr};
-    DetentReachedCallback detent_reached_callback_{nullptr};
-    SnapPointReachedCallback snap_point_reached_callback_{nullptr};
-    EndStopReachedCallback end_stop_reached_callback_{nullptr};
     
     // Event tracking
     int32_t last_item_index_{-1};

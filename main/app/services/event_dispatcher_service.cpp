@@ -52,9 +52,6 @@ const char* EventDispatcherService::getServiceName() const {
 void EventDispatcherService::setupCallbacks() {
     // Set up motor service callbacks
     motor_service_->setAngleChangeCallback(onAngleChange);
-    motor_service_->setDetentReachedCallback(onDetentReached);
-    motor_service_->setSnapPointReachedCallback(onSnapPointReached);
-    motor_service_->setEndStopReachedCallback(onEndStopReached);
     
     // Set up temperature service callback
     temp_service_->setTemperatureChangeCallback(onTemperatureChange);
@@ -68,7 +65,8 @@ EventDispatcherService* EventDispatcherService::getInstance() {
 
 // Motor event handlers
 void EventDispatcherService::onAngleChange(float angle, float global_angle, int32_t item_index, 
-                                          int32_t prev_item_index, int32_t rotation_direction, float angle_past_item) {
+                                          int32_t prev_item_index, int32_t rotation_direction, float angle_past_item, 
+                                          bool is_out_of_bounds, bool snap_detents) {
     EventDispatcherService* instance = getInstance();
     if (!instance || !instance->uart_service_ || !instance->motor_service_) return;
     
@@ -109,7 +107,9 @@ void EventDispatcherService::onAngleChange(float angle, float global_angle, int3
         int32_t prev_item_index;
         int32_t rotation_direction;
         float angle_past_item;
-    } event_data = {angle, global_angle, item_index, prev_item_index, rotation_direction, angle_past_item};
+        bool is_out_of_bounds;
+        bool snap_detents;
+    } event_data = {angle, global_angle, item_index, prev_item_index, rotation_direction, angle_past_item, is_out_of_bounds, snap_detents};
     uint8_t buffer[1 + 32 + sizeof(event_data)];
     size_t offset = 0;
     buffer[offset++] = id_len;
@@ -122,89 +122,6 @@ void EventDispatcherService::onAngleChange(float angle, float global_angle, int3
     instance->uart_service_->sendSimpleEventWithPriority(MSG_TYPE_ANGLE_CHANGE_EVENT, buffer, offset);
 }
 
-void EventDispatcherService::onDetentReached(float angle, float global_angle, int32_t item_index, 
-                                            int32_t prev_item_index, int32_t rotation_direction, float angle_past_item) {
-    EventDispatcherService* instance = getInstance();
-    if (!instance || !instance->uart_service_ || !instance->motor_service_) return;
-    
-    // Payload: [id_len][id_bytes...][event struct]
-    const std::string cfgId = instance->motor_service_->getCurrentConfigId();
-    const uint8_t id_len = static_cast<uint8_t>(std::min<size_t>(cfgId.size(), 32));
-    struct __attribute__((packed)) DetentEventPayload {
-        float angle;
-        float global_angle;
-        int32_t item_index;
-        int32_t prev_item_index;
-        int32_t rotation_direction;
-        float angle_past_item;
-    } event_data = {angle, global_angle, item_index, prev_item_index, rotation_direction, angle_past_item};
-    uint8_t buffer[1 + 32 + sizeof(event_data)];
-    size_t offset = 0;
-    buffer[offset++] = id_len;
-    if (id_len > 0) {
-        memcpy(&buffer[offset], cfgId.data(), id_len);
-        offset += id_len;
-    }
-    memcpy(&buffer[offset], &event_data, sizeof(event_data));
-    offset += sizeof(event_data);
-    instance->uart_service_->sendSimpleEventWithPriority(MSG_TYPE_DETENT_REACHED_EVENT, buffer, offset);
-}
-
-void EventDispatcherService::onSnapPointReached(float angle, float global_angle, int32_t item_index, 
-                                              int32_t prev_item_index, int32_t rotation_direction, float angle_past_item) {
-    EventDispatcherService* instance = getInstance();
-    if (!instance || !instance->uart_service_ || !instance->motor_service_) return;
-    
-    // Payload: [id_len][id_bytes...][event struct]
-    const std::string cfgId = instance->motor_service_->getCurrentConfigId();
-    const uint8_t id_len = static_cast<uint8_t>(std::min<size_t>(cfgId.size(), 32));
-    struct __attribute__((packed)) SnapEventPayload {
-        float angle;
-        float global_angle;
-        int32_t item_index;
-        int32_t prev_item_index;
-        int32_t rotation_direction;
-        float angle_past_item;
-    } event_data = {angle, global_angle, item_index, prev_item_index, rotation_direction, angle_past_item};
-    uint8_t buffer[1 + 32 + sizeof(event_data)];
-    size_t offset = 0;
-    buffer[offset++] = id_len;
-    if (id_len > 0) {
-        memcpy(&buffer[offset], cfgId.data(), id_len);
-        offset += id_len;
-    }
-    memcpy(&buffer[offset], &event_data, sizeof(event_data));
-    offset += sizeof(event_data);
-    instance->uart_service_->sendSimpleEventWithPriority(MSG_TYPE_SNAP_POINT_REACHED_EVENT, buffer, offset);
-}
-
-void EventDispatcherService::onEndStopReached(float angle, float global_angle, int32_t item_index, 
-                                            int32_t prev_item_index, int32_t rotation_direction, float angle_past_item) {
-    EventDispatcherService* instance = getInstance();
-    if (!instance || !instance->uart_service_ || !instance->motor_service_) return;
-    
-    // Payload: [id_len][id_bytes...][event struct]
-    const std::string cfgId = instance->motor_service_->getCurrentConfigId();
-    const uint8_t id_len = static_cast<uint8_t>(std::min<size_t>(cfgId.size(), 32));
-    struct __attribute__((packed)) EndStopEventPayload {
-        float angle;
-        float global_angle;
-        int32_t item_index;
-        int32_t prev_item_index;
-        int32_t rotation_direction;
-        float angle_past_item;
-    } event_data = {angle, global_angle, item_index, prev_item_index, rotation_direction, angle_past_item};
-    uint8_t buffer[1 + 32 + sizeof(event_data)];
-    size_t offset = 0;
-    buffer[offset++] = id_len;
-    if (id_len > 0) {
-        memcpy(&buffer[offset], cfgId.data(), id_len);
-        offset += id_len;
-    }
-    memcpy(&buffer[offset], &event_data, sizeof(event_data));
-    offset += sizeof(event_data);
-    instance->uart_service_->sendSimpleEventWithPriority(MSG_TYPE_END_STOP_REACHED_EVENT, buffer, offset);
-}
 
 // Temperature event handler
 void EventDispatcherService::onTemperatureChange(float temperature, TemperatureStatus status) {

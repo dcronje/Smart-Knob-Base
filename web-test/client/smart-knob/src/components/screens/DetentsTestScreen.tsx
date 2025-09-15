@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react'
-import { useEventsSubscription, useGetHapticsConfigQuery, type AngleChangeEvent, type DetentReachedEvent, type EndStopReachedEvent } from '../../hooks/api'
+import { useEventsSubscription, useGetHapticsConfigQuery, type AngleChangeEvent } from '../../hooks/api'
 import { CircularDisplay, AngleIndicator, AngleDisplay } from '../shared/CircularDisplay'
 import './DetentsTestScreen.css'
 
 export const DetentsTestScreen = () => {
   const [angle, setAngle] = useState(0)
+  const [globalAngle, setGlobalAngle] = useState(0)
   const [lastDetentReached, setLastDetentReached] = useState<number | null>(null)
   const [activeDetent, setActiveDetent] = useState<number | null>(null)
   const [anglePastItem, setAnglePastItem] = useState(0)
@@ -16,7 +17,7 @@ export const DetentsTestScreen = () => {
   // Subscribe to events for real-time updates
   const { data: eventsData } = useEventsSubscription()
 
-  type IdentifyableEvent = AngleChangeEvent | DetentReachedEvent | EndStopReachedEvent
+  type IdentifyableEvent = AngleChangeEvent
 
   useEffect(() => {
     if (eventsData) {
@@ -29,29 +30,91 @@ export const DetentsTestScreen = () => {
 
       console.log(`✅ Processing event with matching configId: ${currentConfig?.currentHapticsConfig?.configId}`)
       
-      switch (eventsData.event.__typename) {
-        case 'AngleChangeEvent':
-          setAngle(eventsData.event.angle)
-          // Don't reset anglePastItem on angle change events to prevent flickering
-          // The end stop state will be maintained until we get a detent reached event
-          // or explicitly get an end stop event with anglePastItem = 0
-          break
-        case 'DetentReachedEvent':
-          setAngle(eventsData.event.angle)
-          setLastDetentReached(eventsData.event.itemIndex)
-          setActiveDetent(eventsData.event.itemIndex)
-          setAnglePastItem(0) // Reset when not at end stop
-          // Clear active detent after 200ms
-          setTimeout(() => setActiveDetent(null), 200)
-          break
-        case 'EndStopReachedEvent':
-          setAngle(eventsData.event.angle)
-          setAnglePastItem(eventsData.event.anglePastItem)
-          // If anglePastItem is 0, we're no longer past an end stop
-          if (eventsData.event.anglePastItem === 0) {
-            setAnglePastItem(0)
+      // Handle enhanced AngleChangeEvent with all haptic data
+      const event = eventsData.event as AngleChangeEvent
+      
+      // Always update the current angle and global angle
+      setAngle(event.angle)
+      setGlobalAngle(event.globalAngle)
+      
+      // Calculate end stop state locally in React
+      if (currentConfig?.currentHapticsConfig) {
+        const hapticsConfig = currentConfig.currentHapticsConfig
+        const firstEndStop = hapticsConfig.firstEndStop
+        const secondEndStop = hapticsConfig.secondEndStop
+        
+        // Calculate if we're out of bounds
+        let isOutOfBounds = false
+        let anglePastItem = 0
+        
+        if (firstEndStop !== null && secondEndStop !== null) {
+          // Two end stops
+          if (event.globalAngle < firstEndStop) {
+            // Past first end stop (counter-clockwise)
+            isOutOfBounds = true
+            anglePastItem = firstEndStop - event.globalAngle
+          } else if (event.globalAngle > secondEndStop) {
+            // Past second end stop (clockwise)
+            isOutOfBounds = true
+            anglePastItem = event.globalAngle - secondEndStop
           }
-          break
+        } else if (firstEndStop !== null) {
+          // Single end stop - check if we're past it in either direction
+          const angularDistance = event.globalAngle - firstEndStop
+          const normalizedDistance = ((angularDistance + 180) % 360) - 180 // Normalize to [-180, 180]
+          
+          if (Math.abs(normalizedDistance) > 5) { // 5 degree threshold
+            isOutOfBounds = true
+            anglePastItem = Math.abs(normalizedDistance)
+            console.log(`🛑 [React] Single end stop out of bounds: global=${event.globalAngle}°, endStop=${firstEndStop}°, distance=${normalizedDistance.toFixed(1)}°, anglePastItem=${anglePastItem}`)
+          }
+        }
+        
+        // Update end stop state
+        if (isOutOfBounds) {
+          console.log(`🛑 [React] Out of bounds: global=${event.globalAngle}°, anglePastItem=${anglePastItem}°`)
+          setAnglePastItem(anglePastItem)
+        } else {
+          console.log(`✅ [React] Within bounds: global=${event.globalAngle}°, setting anglePastItem to 0`)
+          setAnglePastItem(0)
+        }
+        
+        // Calculate detent/snap point reached locally
+        const detentCount = hapticsConfig.detentCount || 0
+        if (detentCount > 0) {
+          let detentSpacing: number
+          let detentStartAngle: number
+          let currentAngleForDetents: number
+          
+          if (firstEndStop !== null && secondEndStop !== null) {
+            // Detents between end stops
+            detentSpacing = (secondEndStop - firstEndStop) / (detentCount - 1)
+            detentStartAngle = firstEndStop
+            currentAngleForDetents = event.globalAngle
+          } else {
+            // Detents around full circle
+            detentSpacing = 360 / detentCount
+            detentStartAngle = 0
+            currentAngleForDetents = event.angle
+          }
+          
+          // Calculate which detent we're closest to
+          const relativeAngle = currentAngleForDetents - detentStartAngle
+          const closestDetent = Math.round(relativeAngle / detentSpacing)
+          const detentCenter = detentStartAngle + (closestDetent * detentSpacing)
+          const distanceFromCenter = Math.abs(currentAngleForDetents - detentCenter)
+          
+          // If we're within 2 degrees of a detent center, consider it reached
+          if (distanceFromCenter < 2 && !isOutOfBounds) {
+            if (closestDetent !== lastDetentReached) {
+              console.log(`🎯 [React] Detent reached: ${closestDetent} at ${detentCenter}° (relative=${relativeAngle}°, spacing=${detentSpacing}°)`)
+              setLastDetentReached(closestDetent)
+              setActiveDetent(closestDetent)
+              // Clear active detent after 200ms
+              setTimeout(() => setActiveDetent(null), 200)
+            }
+          }
+        }
       }
     }
   }, [eventsData])
@@ -112,29 +175,71 @@ export const DetentsTestScreen = () => {
   const renderEndStopNotches = () => {
     const notches = []
     const hasSecondEndStop = currentConfig?.currentHapticsConfig?.secondEndStop !== null
+    const firstEndStop = currentConfig?.currentHapticsConfig?.firstEndStop
+    const secondEndStop = currentConfig?.currentHapticsConfig?.secondEndStop
     
-    if (currentConfig?.currentHapticsConfig?.firstEndStop !== null) {
+    // Calculate which end stop is being exceeded and by how much
+    let firstEndStopPastItem = 0
+    let secondEndStopPastItem = 0
+    
+    // Determine which end stop we've exceeded based on current global angle
+    if (firstEndStop !== null && secondEndStop !== null) {
+      // Two end stops case
+      if (globalAngle < firstEndStop) {
+        firstEndStopPastItem = firstEndStop - globalAngle
+      } else if (globalAngle > secondEndStop) {
+        secondEndStopPastItem = globalAngle - secondEndStop
+      }
+    } else if (firstEndStop !== null) {
+      // Single end stop case - treat like two end stops
+      // First end stop at actual value, second end stop at actual value + 360
+      const virtualSecondEndStop = firstEndStop + 360
+      
+      if (globalAngle < firstEndStop) {
+        firstEndStopPastItem = firstEndStop - globalAngle
+      } else if (globalAngle > virtualSecondEndStop) {
+        secondEndStopPastItem = globalAngle - virtualSecondEndStop
+      }
+    }
+    
+    if (firstEndStop !== null) {
       notches.push(
         <EndStopNotch
           key="endstop-1"
-          angle={currentConfig?.currentHapticsConfig?.firstEndStop || 0}
+          angle={firstEndStop}
           currentAngle={angle}
+          globalAngle={globalAngle}
           isFirst={true}
-          anglePastItem={anglePastItem}
+          anglePastItem={firstEndStopPastItem}
           hasSecondEndStop={hasSecondEndStop}
         />
       )
     }
     
-    if (currentConfig?.currentHapticsConfig?.secondEndStop !== null) {
+    if (secondEndStop !== null) {
       notches.push(
         <EndStopNotch
           key="endstop-2"
-          angle={currentConfig?.currentHapticsConfig?.secondEndStop || 0}
+          angle={secondEndStop}
           currentAngle={angle}
+          globalAngle={globalAngle}
           isFirst={false}
-          anglePastItem={anglePastItem}
+          anglePastItem={secondEndStopPastItem}
           hasSecondEndStop={hasSecondEndStop}
+        />
+      )
+    } else if (firstEndStop !== null) {
+      // For single end stop, render a second EndStopNotch for the virtual second end stop
+      const virtualSecondEndStop = firstEndStop + 360
+      notches.push(
+        <EndStopNotch
+          key="endstop-virtual-2"
+          angle={virtualSecondEndStop}
+          currentAngle={angle}
+          globalAngle={globalAngle}
+          isFirst={false}
+          anglePastItem={secondEndStopPastItem}
+          hasSecondEndStop={false}
         />
       )
     }
@@ -200,87 +305,78 @@ const DetentNotch: React.FC<DetentNotchProps> = ({ angle, isActive, isLastReache
 interface EndStopNotchProps {
   angle: number
   currentAngle: number
+  globalAngle: number
   isFirst: boolean
   anglePastItem?: number
   hasSecondEndStop?: boolean
 }
 
-const EndStopNotch: React.FC<EndStopNotchProps> = ({ angle, currentAngle, isFirst, anglePastItem = 0, hasSecondEndStop = true }) => {
+const EndStopNotch: React.FC<EndStopNotchProps> = ({ angle, currentAngle, globalAngle, isFirst, anglePastItem = 0, hasSecondEndStop = true }) => {
+  console.log(`🔧 [EndStopNotch] Component called with anglePastItem=${anglePastItem}, isFirst=${isFirst}, angle=${angle}°`)
+  
   const centerX = 100
   const centerY = 100
   const radius = 90
   
-  // Check if we're past THIS specific end stop
-  let isPastThisEndStop = false
+  // Convert end stop angle to radians
+  const angleRad = ((-angle + 180) * Math.PI) / 180
   
-  if (hasSecondEndStop) {
-    // Two end stops: use first/second logic
-    isPastThisEndStop = isFirst ? (currentAngle < angle) : (currentAngle > angle)
-  } else {
-    // Single end stop: check if we're past it in either direction
-    // Calculate the shortest angular distance
-    let angularDistance = currentAngle - angle
-    // Normalize to [-180, 180]
-    while (angularDistance > 180) angularDistance -= 360
-    while (angularDistance < -180) angularDistance += 360
-    
-    // We're past the end stop if we're more than a small threshold away
-    const threshold = 5 // degrees
-    isPastThisEndStop = Math.abs(angularDistance) > threshold
+  // Calculate end stop notch points
+  const outerX = centerX - radius * Math.sin(angleRad)
+  const outerY = centerY - radius * Math.cos(angleRad)
+  const innerX = centerX - (radius - 12) * Math.sin(angleRad)
+  const innerY = centerY - (radius - 12) * Math.cos(angleRad)
+  
+  // Check if we should show arc (only when truly out of bounds)
+  const shouldShowArc = anglePastItem > 0
+  
+  // Debug logging
+  if (anglePastItem > 0) {
+    console.log(`🔍 [EndStopNotch] Drawing arc: anglePastItem=${anglePastItem}, endStop=${angle}°, current=${currentAngle}°, global=${globalAngle}°`)
+    console.log(`🔍 [EndStopNotch] Arc direction: endStop=${angle}°, current=${currentAngle}°, diff=${currentAngle - angle}°`)
   }
   
-  // Only show arc if we're past THIS specific end stop AND anglePastItem > 0
-  const shouldShowArc = isPastThisEndStop && anglePastItem > 0
-  
-  // Calculate the end angle for the arc (where we currently are)
-  const endAngle = shouldShowArc ? currentAngle : angle
-  
-  // Convert angles to radians, adjusting for our coordinate system
-  // Rotate by 180° so 0° is at the bottom, and invert direction
-  const startAngleRad = ((-angle + 180) * Math.PI) / 180
-  const endAngleRad = ((-endAngle + 180) * Math.PI) / 180
-  
-  // Calculate start and end points on the circle
-  const startX = centerX - radius * Math.sin(startAngleRad)
-  const startY = centerY - radius * Math.cos(startAngleRad)
-  const endX = centerX - radius * Math.sin(endAngleRad)
-  const endY = centerY - radius * Math.cos(endAngleRad)
-  
-  // Calculate inner points (for the notch)
-  const innerStartX = centerX - (radius - 12) * Math.sin(startAngleRad)
-  const innerStartY = centerY - (radius - 12) * Math.cos(startAngleRad)
-  const innerEndX = centerX - (radius - 12) * Math.sin(endAngleRad)
-  const innerEndY = centerY - (radius - 12) * Math.cos(endAngleRad)
-  
   if (shouldShowArc) {
-    // Draw an arc from the end stop to the current angle
-    const largeArcFlag = Math.abs(endAngle - angle) > 180 ? 1 : 0
-    const sweepFlag = endAngle > angle ? 1 : 0
+    // Convert current angle to radians for arc end
+    const currentAngleRad = ((-currentAngle + 180) * Math.PI) / 180
     
-    // Create the arc path
-    const arcPath = `M ${startX} ${startY} A ${radius} ${radius} 0 ${largeArcFlag} ${sweepFlag} ${endX} ${endY}`
-    const innerArcPath = `M ${innerStartX} ${innerStartY} A ${radius - 12} ${radius - 12} 0 ${largeArcFlag} ${sweepFlag} ${innerEndX} ${innerEndY}`
+    // Calculate arc end point
+    const arcEndX = centerX - radius * Math.sin(currentAngleRad)
+    const arcEndY = centerY - radius * Math.cos(currentAngleRad)
+    
+    // Draw simple thick arc from THIS end stop to current angle
+    // For virtual end stops (angle > 360), we need to handle the wrap-around
+    let effectiveEndStopAngle = angle
+    let effectiveCurrentAngle = currentAngle
+    
+    if (angle > 360) {
+      // This is a virtual second end stop, normalize it
+      effectiveEndStopAngle = angle - 360
+      effectiveCurrentAngle = currentAngle
+    }
+    
+    const largeArcFlag = Math.abs(effectiveCurrentAngle - effectiveEndStopAngle) > 180 ? 1 : 0
+    const sweepFlag = effectiveCurrentAngle > effectiveEndStopAngle ? 1 : 0
+    
+    const arcPath = `M ${outerX} ${outerY} A ${radius} ${radius} 0 ${largeArcFlag} ${sweepFlag} ${arcEndX} ${arcEndY}`
     
     return (
-      <g>
-        {/* Solid arc path */}
-        <path
-          d={`${arcPath} L ${innerEndX} ${innerEndY} ${innerArcPath} L ${startX} ${startY} Z`}
-          fill="#ff8800"
-          stroke="#ff8800"
-          strokeWidth="2"
-          className="end-stop-arc"
-        />
-      </g>
+      <path
+        d={arcPath}
+        stroke="#ff8800"
+        strokeWidth="8"
+        fill="none"
+        className="end-stop-arc"
+      />
     )
   } else {
-    // Normal end stop notch (not past the end stop)
+    // Normal end stop notch - just a simple line at the end stop position
     return (
       <line
-        x1={innerStartX}
-        y1={innerStartY}
-        x2={startX}
-        y2={startY}
+        x1={innerX}
+        y1={innerY}
+        x2={outerX}
+        y2={outerY}
         stroke="#ffaa00"
         strokeWidth="4"
         strokeDasharray="4 4"

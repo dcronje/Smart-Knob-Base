@@ -51,12 +51,16 @@ export type AngleChangeEvent = Event & {
   globalAngle: Scalars['Float']['output'];
   /** The Event's ID */
   id: Scalars['ID']['output'];
+  /** Whether the knob is currently out of bounds (past end stops) */
+  isOutOfBounds: Scalars['Boolean']['output'];
   /** Current item index (detent/snap/end stop) */
   itemIndex: Scalars['Int']['output'];
   /** Previous item index */
   prevItemIndex: Scalars['Int']['output'];
   /** Rotation direction (-1 for CCW, 1 for CW) */
   rotationDirection: Scalars['Int']['output'];
+  /** Whether snap detents are enabled */
+  snapDetents: Scalars['Boolean']['output'];
   /** Event timestamp */
   timestamp: Scalars['DateTime']['output'];
   /** Event type for filtering */
