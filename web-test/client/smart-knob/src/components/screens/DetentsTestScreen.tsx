@@ -334,29 +334,22 @@ const EndStopNotch: React.FC<EndStopNotchProps> = ({ angle, currentAngle, global
   if (anglePastItem > 0) {
     console.log(`🔍 [EndStopNotch] Drawing arc: anglePastItem=${anglePastItem}, endStop=${angle}°, current=${currentAngle}°, global=${globalAngle}°`)
     console.log(`🔍 [EndStopNotch] Arc direction: endStop=${angle}°, current=${currentAngle}°, diff=${currentAngle - angle}°`)
+    if (angle > 360) {
+      console.log(`🔍 [EndStopNotch] Virtual end stop: normalized=${angle - 360}°, current=${currentAngle}°`)
+    }
   }
   
   if (shouldShowArc) {
-    // Convert current angle to radians for arc end
-    const currentAngleRad = ((-currentAngle + 180) * Math.PI) / 180
+    // Use globalAngle for arc calculation since it can go beyond 360
+    const globalAngleRad = ((-globalAngle + 180) * Math.PI) / 180
     
-    // Calculate arc end point
-    const arcEndX = centerX - radius * Math.sin(currentAngleRad)
-    const arcEndY = centerY - radius * Math.cos(currentAngleRad)
+    // Calculate arc end point using global angle
+    const arcEndX = centerX - radius * Math.sin(globalAngleRad)
+    const arcEndY = centerY - radius * Math.cos(globalAngleRad)
     
-    // Draw simple thick arc from THIS end stop to current angle
-    // For virtual end stops (angle > 360), we need to handle the wrap-around
-    let effectiveEndStopAngle = angle
-    let effectiveCurrentAngle = currentAngle
-    
-    if (angle > 360) {
-      // This is a virtual second end stop, normalize it
-      effectiveEndStopAngle = angle - 360
-      effectiveCurrentAngle = currentAngle
-    }
-    
-    const largeArcFlag = Math.abs(effectiveCurrentAngle - effectiveEndStopAngle) > 180 ? 1 : 0
-    const sweepFlag = effectiveCurrentAngle > effectiveEndStopAngle ? 1 : 0
+    // Draw simple thick arc from THIS end stop to current global angle
+    const largeArcFlag = Math.abs(globalAngle - angle) > 180 ? 1 : 0
+    const sweepFlag = globalAngle > angle ? 1 : 0
     
     const arcPath = `M ${outerX} ${outerY} A ${radius} ${radius} 0 ${largeArcFlag} ${sweepFlag} ${arcEndX} ${arcEndY}`
     
