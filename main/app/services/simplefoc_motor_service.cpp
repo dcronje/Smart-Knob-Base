@@ -684,7 +684,7 @@ void SimpleFOCMotorService::task() {
         
         // Update current item index for event tracking - only when near detent center
         static int32_t last_stable_item_index = -1;
-        int32_t new_item_index = getCurrentHapticItemIfNearCenter(values, 0.5f);
+        int32_t new_item_index = getCurrentHapticItemIfNearCenter(values, 0.75f);
         
         // Only update if we're near a detent center and it's different from last stable index
         if (new_item_index != -1 && new_item_index != last_stable_item_index) {
@@ -837,10 +837,21 @@ void SimpleFOCMotorService::generateEvents(LoopValues values) {
         float angle_past_item = getDistanceFromCenterOfClosestHapticItem(values);
         
         if (isOutOfBounds(values)) {
-            // End stop reached
+            // End stop reached - calculate distance from actual end stop
             if (end_stop_reached_callback_) {
+                float end_stop_angle_past = 0.0f;
+                float globalAngle = values.globalAngle;
+                
+                if (globalAngle < firstEndStopAngle_) {
+                    // Past first end stop (rotated counter-clockwise past it)
+                    end_stop_angle_past = firstEndStopAngle_ - globalAngle;
+                } else if (globalAngle > secondEndStopAngle_) {
+                    // Past second end stop (rotated clockwise past it)
+                    end_stop_angle_past = globalAngle - secondEndStopAngle_;
+                }
+                
                 end_stop_reached_callback_(values.angle, values.globalAngle, current_item_index_,
-                                         last_item_index_, static_cast<int32_t>(values.direction), angle_past_item);
+                                         last_item_index_, static_cast<int32_t>(values.direction), end_stop_angle_past);
             }
         } else if (snapDetents_) {
             // Snap point reached
@@ -857,6 +868,32 @@ void SimpleFOCMotorService::generateEvents(LoopValues values) {
             }
         }
     }
+    
+    // Generate end stop events continuously while out of bounds (for visual feedback)
+    static bool was_out_of_bounds = false;
+    bool currently_out_of_bounds = isOutOfBounds(values);
+    
+    if (currently_out_of_bounds && (!was_out_of_bounds || values_changed)) {
+        // Send end stop event while out of bounds for visual feedback
+        if (end_stop_reached_callback_) {
+            // Calculate distance from the actual end stop we're past
+            float angle_past_item = 0.0f;
+            float globalAngle = values.globalAngle;
+            
+            if (globalAngle < firstEndStopAngle_) {
+                // Past first end stop (rotated counter-clockwise past it)
+                angle_past_item = firstEndStopAngle_ - globalAngle;
+            } else if (globalAngle > secondEndStopAngle_) {
+                // Past second end stop (rotated clockwise past it)
+                angle_past_item = globalAngle - secondEndStopAngle_;
+            }
+            
+            end_stop_reached_callback_(values.angle, values.globalAngle, current_item_index_,
+                                     last_item_index_, static_cast<int32_t>(values.direction), angle_past_item);
+        }
+    }
+    
+    was_out_of_bounds = currently_out_of_bounds;
 }
 
 bool SimpleFOCMotorService::setHaptics(Haptics haptics) {
