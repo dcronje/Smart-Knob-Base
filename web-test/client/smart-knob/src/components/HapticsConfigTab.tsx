@@ -2,8 +2,14 @@ import React, { useState } from 'react'
 import { useGetHapticsConfigQuery, useSetHapticsConfigMutation } from '../hooks/api'
 
 export const HapticsConfigTab = () => {
+  // Generate a unique 10-character config ID for this session
+  const generateConfigId = () => {
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+    return Array.from({ length: 10 }, () => chars[Math.floor(Math.random() * chars.length)]).join('')
+  }
+
   const [formData, setFormData] = useState({
-    configId: '',
+    configId: generateConfigId(),
     angle: 0,
     detentCount: null as number | null,
     snapDetents: false,
@@ -14,7 +20,7 @@ export const HapticsConfigTab = () => {
   })
 
   // Get current config
-  const { data: currentConfig, loading: configLoading, error: configError } = useGetHapticsConfigQuery({
+  const { data: currentConfig, loading: configLoading, error: configError, refetch: refetchConfig } = useGetHapticsConfigQuery({
     variables: { deviceId: "default-device" }
   })
 
@@ -28,8 +34,21 @@ export const HapticsConfigTab = () => {
     }))
   }
 
+  const generateNewConfigId = () => {
+    setFormData(prev => ({
+      ...prev,
+      configId: generateConfigId()
+    }))
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    
+    // Validate config ID length
+    if (formData.configId.length !== 10) {
+      alert('Configuration ID must be exactly 10 characters')
+      return
+    }
     
     try {
       await setHapticsConfig({
@@ -46,6 +65,10 @@ export const HapticsConfigTab = () => {
           }
         }
       })
+      
+      // Refetch the current config to get the updated configId from the device
+      await refetchConfig()
+      
       alert('Haptics configuration updated successfully!')
     } catch (error) {
       console.error('Failed to update haptics config:', error)
@@ -57,7 +80,7 @@ export const HapticsConfigTab = () => {
     if (currentConfig?.currentHapticsConfig) {
       const config = currentConfig.currentHapticsConfig
       setFormData({
-        configId: 'LOADED_CFG',
+        configId: generateConfigId(), // Generate a new 10-character config ID
         angle: config.angle,
         detentCount: config.detentCount || null,
         snapDetents: config.snapDetents || false,
@@ -88,6 +111,7 @@ export const HapticsConfigTab = () => {
       
       {currentConfig?.currentHapticsConfig && (
         <div className="current-config-display">
+          <p><strong>Config ID:</strong> {(currentConfig.currentHapticsConfig as any).configId}</p>
           <p><strong>Angle:</strong> {currentConfig.currentHapticsConfig.angle}°</p>
           <p><strong>Detents:</strong> {currentConfig.currentHapticsConfig.detentCount || 'None'}</p>
           <p><strong>Snap Detents:</strong> {currentConfig.currentHapticsConfig.snapDetents ? 'Yes' : 'No'}</p>
@@ -117,15 +141,37 @@ export const HapticsConfigTab = () => {
       {currentConfig?.currentHapticsConfig && !configError && (
         <form onSubmit={handleSubmit} className="config-form">
           <div className="form-group">
-            <label htmlFor="configId">Configuration ID:</label>
-            <input
-              type="text"
-              id="configId"
-              value={formData.configId}
-              onChange={(e) => handleInputChange('configId', e.target.value)}
-              maxLength={10}
-              placeholder="Max 10 characters"
-            />
+            <label htmlFor="configId">Configuration ID (exactly 10 characters):</label>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <input
+                type="text"
+                id="configId"
+                value={formData.configId}
+                onChange={(e) => {
+                  const value = e.target.value.toUpperCase().slice(0, 10) // Ensure uppercase and max 10 chars
+                  handleInputChange('configId', value)
+                }}
+                maxLength={10}
+                minLength={10}
+                placeholder="10 characters"
+                style={{ 
+                  flex: 1,
+                  backgroundColor: formData.configId.length === 10 ? '#e8f5e8' : '#ffe8e8'
+                }}
+              />
+              <button
+                type="button"
+                onClick={generateNewConfigId}
+                style={{ padding: '8px 12px', fontSize: '12px' }}
+              >
+                Generate
+              </button>
+            </div>
+            {formData.configId.length !== 10 && (
+              <small style={{ color: '#d32f2f' }}>
+                Config ID must be exactly 10 characters ({formData.configId.length}/10)
+              </small>
+            )}
           </div>
 
           <div className="form-group">

@@ -106,6 +106,13 @@ esp_err_t SimpleFOCMotorService::initialize() {
     // Set pole pairs before FOC init (like Scott's working code)
     motor_->pole_pairs = cfg_.pole_pairs;
 
+    // Create haptic event queue
+    haptic_event_queue_ = xQueueCreate(10, sizeof(HapticEvent)); // 10 events max
+    if (!haptic_event_queue_) {
+        ESP_LOGE(TAG, "Failed to create haptic event queue");
+        return ESP_ERR_NO_MEM;
+    }
+
     initialized_ = true;
     ESP_LOGI(TAG, "SimpleFOC motor service initialized successfully");
     
@@ -421,6 +428,38 @@ int SimpleFOCMotorService::getClosestHapticItem(LoopValues values) {
     return closestDetent;
 }
 
+int SimpleFOCMotorService::getCurrentHapticItemIfNearCenter(LoopValues values, float threshold_degrees) {
+    if (!detentCount_) {
+        return 0;
+    }
+    
+    float currentAngle = values.angle;
+    float detentSpacing = detentSpacingDeg_;
+    
+    // Find the closest detent using the pre-calculated start offset
+    float relativeAngle = currentAngle - detentStartOffsetAngle_;
+    int closestDetent = (int)std::round(relativeAngle / detentSpacing);
+    
+    // Calculate the exact center angle of this detent
+    float detentCenterAngle = detentStartOffsetAngle_ + (closestDetent * detentSpacing);
+    
+    // Calculate distance from the detent center
+    float distanceFromCenter = abs(currentAngle - detentCenterAngle);
+    
+    // Normalize distance to account for wraparound
+    while (distanceFromCenter > detentSpacing / 2.0f) {
+        distanceFromCenter -= detentSpacing;
+    }
+    
+    // Only return the detent index if we're within the threshold of the center
+    if (distanceFromCenter <= threshold_degrees) {
+        return closestDetent;
+    }
+    
+    // Return -1 if we're not close enough to any detent center
+    return -1;
+}
+
 float SimpleFOCMotorService::getCenterOfClosestHapticItem(LoopValues values) {
     if (!detentCount_) {
         return 0.0f;
@@ -636,16 +675,19 @@ void SimpleFOCMotorService::task() {
         // Check temperature status (non-blocking)
         checkTemperatureStatus();
         
+        // Process haptic events (non-blocking)
+        processHapticEvents();
+        
         // Run FOC loop
         motor_->loopFOC();
         LoopValues values = getLoopValues(motor_, sensor_);
         
-        // Update current item index for event tracking (with jitter compensation)
+        // Update current item index for event tracking - only when near detent center
         static int32_t last_stable_item_index = -1;
-        int32_t new_item_index = getClosestHapticItem(values);
+        int32_t new_item_index = getCurrentHapticItemIfNearCenter(values, 0.5f);
         
-        // Only update if the item index has actually changed (not just due to jitter)
-        if (new_item_index != last_stable_item_index) {
+        // Only update if we're near a detent center and it's different from last stable index
+        if (new_item_index != -1 && new_item_index != last_stable_item_index) {
             current_item_index_ = new_item_index;
             last_stable_item_index = new_item_index;
         }
@@ -806,10 +848,11 @@ void SimpleFOCMotorService::generateEvents(LoopValues values) {
                 snap_point_reached_callback_(values.angle, values.globalAngle, current_item_index_,
                                            last_item_index_, static_cast<int32_t>(values.direction), angle_past_item);
             }
-    } else {
-            // Detent reached
+        } else {
+            // Detent reached - use exact detent center angle instead of current angle
             if (detent_reached_callback_) {
-                detent_reached_callback_(values.angle, values.globalAngle, current_item_index_,
+                float detent_center_angle = getCenterOfClosestHapticItem(values);
+                detent_reached_callback_(detent_center_angle, values.globalAngle, current_item_index_,
                                        last_item_index_, static_cast<int32_t>(values.direction), angle_past_item);
             }
         }
@@ -929,7 +972,14 @@ bool SimpleFOCMotorService::setHaptics(Haptics haptics) {
         
         hasDetentCount = true;
         detentCount = count;
-        detentSpacing = maxAngleRange / count;
+        
+        // Calculate detent spacing: detent count represents total positions (including end stops)
+        // So we need (count - 1) intervals between count positions
+        if (count > 1) {
+            detentSpacing = maxAngleRange / (count - 1);
+        } else {
+            detentSpacing = 0.0f; // Single position, no spacing needed
+        }
     }
     
     // Validate strength if provided
@@ -1126,4 +1176,171 @@ Haptics SimpleFOCMotorService::getCurrentHaptics() const {
         .globalAngleRevolutionsOffset = std::nullopt
     };
     return currentHaptics;
+}
+
+bool SimpleFOCMotorService::setMotorConfig(MotorConfig config) {
+    ESP_LOGI(TAG, "setMotorConfig called with enabled: %s", 
+             config.enabled ? "true" : "false");
+    
+    // ===== VALIDATION PHASE =====
+    // Validate all inputs before setting any values
+    
+    // Validate maxTorque (must be 0.0-10.0)
+    if (config.maxTorque < 0.0f || config.maxTorque > 10.0f) {
+        ESP_LOGE(TAG, "Invalid maxTorque: %.2f (must be 0.0-10.0)", config.maxTorque);
+        return false;
+    }
+    
+    // Validate velocityLimit (must be 0.0-10000.0)
+    if (config.velocityLimit < 0.0f || config.velocityLimit > 10000.0f) {
+        ESP_LOGE(TAG, "Invalid velocityLimit: %.2f (must be 0.0-10000.0)", config.velocityLimit);
+        return false;
+    }
+    
+    // Validate PID gains
+    if (config.pidGains.p < 0.0f || config.pidGains.p > 100.0f) {
+        ESP_LOGE(TAG, "Invalid PID P gain: %.2f (must be 0.0-100.0)", config.pidGains.p);
+        return false;
+    }
+    if (config.pidGains.i < 0.0f || config.pidGains.i > 100.0f) {
+        ESP_LOGE(TAG, "Invalid PID I gain: %.2f (must be 0.0-100.0)", config.pidGains.i);
+        return false;
+    }
+    if (config.pidGains.d < 0.0f || config.pidGains.d > 100.0f) {
+        ESP_LOGE(TAG, "Invalid PID D gain: %.2f (must be 0.0-100.0)", config.pidGains.d);
+        return false;
+    }
+    if (config.pidGains.outputRamp < 0.0f || config.pidGains.outputRamp > 50000.0f) {
+        ESP_LOGE(TAG, "Invalid PID output ramp: %.2f (must be 0.0-50000.0)", config.pidGains.outputRamp);
+        return false;
+    }
+    if (config.pidGains.limit < 0.0f || config.pidGains.limit > 50.0f) {
+        ESP_LOGE(TAG, "Invalid PID limit: %.2f (must be 0.0-50.0)", config.pidGains.limit);
+        return false;
+    }
+    
+    // ===== APPLICATION PHASE =====
+    // All validation passed, now apply the values
+    
+    ESP_LOGI(TAG, "Applying motor configuration:");
+    ESP_LOGI(TAG, "  Enabled: %s", config.enabled ? "true" : "false");
+    ESP_LOGI(TAG, "  Max Torque: %.2f", config.maxTorque);
+    ESP_LOGI(TAG, "  Velocity Limit: %.2f", config.velocityLimit);
+    ESP_LOGI(TAG, "  Calibration Status: %s", config.calibrationStatus ? "calibrated" : "not calibrated");
+    ESP_LOGI(TAG, "  PID Gains: P=%.2f, I=%.2f, D=%.2f", 
+             config.pidGains.p, config.pidGains.i, config.pidGains.d);
+    ESP_LOGI(TAG, "  PID Limits: ramp=%.2f, limit=%.2f", 
+             config.pidGains.outputRamp, config.pidGains.limit);
+    
+    // Apply motor configuration
+    motorEnabled_ = config.enabled;
+    motorMaxTorque_ = config.maxTorque;
+    motorVelocityLimit_ = config.velocityLimit;
+    motorCalibrationStatus_ = config.calibrationStatus;
+    
+    // Apply PID gains
+    motorPidGains_.p = config.pidGains.p;
+    motorPidGains_.i = config.pidGains.i;
+    motorPidGains_.d = config.pidGains.d;
+    motorPidGains_.outputRamp = config.pidGains.outputRamp;
+    motorPidGains_.limit = config.pidGains.limit;
+    
+    // Apply to motor if it exists
+    if (motor_) {
+        motor_->voltage_limit = motorMaxTorque_;
+        motor_->velocity_limit = motorVelocityLimit_;
+        
+        // Apply PID gains
+        motor_->PID_velocity.P = motorPidGains_.p;
+        motor_->PID_velocity.I = motorPidGains_.i;
+        motor_->PID_velocity.D = motorPidGains_.d;
+        motor_->PID_velocity.output_ramp = motorPidGains_.outputRamp;
+        motor_->PID_velocity.limit = motorPidGains_.limit;
+        
+        ESP_LOGI(TAG, "Motor configuration applied to SimpleFOC motor");
+    }
+    
+    ESP_LOGI(TAG, "Motor configuration applied successfully - returning true");
+    return true;
+}
+
+MotorConfig SimpleFOCMotorService::getCurrentMotorConfig() const {
+    MotorConfig currentMotorConfig = {
+        .enabled = motorEnabled_,
+        .maxTorque = motorMaxTorque_,
+        .velocityLimit = motorVelocityLimit_,
+        .calibrationStatus = motorCalibrationStatus_,
+        .pidGains = {
+            .p = motorPidGains_.p,
+            .i = motorPidGains_.i,
+            .d = motorPidGains_.d,
+            .outputRamp = motorPidGains_.outputRamp,
+            .limit = motorPidGains_.limit
+        }
+    };
+    return currentMotorConfig;
+}
+
+void SimpleFOCMotorService::applyTorque(float torque) {
+    if (motor_) {
+        motor_->move(torque);
+        ESP_LOGI(TAG, "Applied torque: %.2f", torque);
+    } else {
+        ESP_LOGE(TAG, "Cannot apply torque - motor not initialized");
+    }
+}
+
+void SimpleFOCMotorService::queueHapticEvent(float intensity, uint32_t duration_ms) {
+    if (!haptic_event_queue_) {
+        ESP_LOGE(TAG, "Haptic event queue not initialized");
+        return;
+    }
+    
+    uint32_t now_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
+    HapticEvent event = {
+        .intensity = intensity,
+        .duration_ms = duration_ms,
+        .timestamp_ms = now_ms
+    };
+    
+    BaseType_t result = xQueueSend(haptic_event_queue_, &event, 0); // Non-blocking
+    if (result == pdPASS) {
+        ESP_LOGI(TAG, "Queued haptic event: intensity=%.2f, duration=%ums", intensity, duration_ms);
+    } else {
+        ESP_LOGW(TAG, "Failed to queue haptic event (queue full)");
+    }
+}
+
+void SimpleFOCMotorService::processHapticEvents() {
+    if (!haptic_event_queue_) {
+        return;
+    }
+    
+    uint32_t current_time = static_cast<uint32_t>(esp_timer_get_time() / 1000ULL); // Convert to ms
+    
+    // Check if we have an active haptic event that needs to be stopped
+    if (haptic_event_active_) {
+        if (current_time - current_haptic_event_.timestamp_ms >= current_haptic_event_.duration_ms) {
+            // Stop the haptic event
+            if (motor_) {
+                motor_->move(0.0f);
+            }
+            haptic_event_active_ = false;
+            ESP_LOGI(TAG, "Haptic event completed");
+        }
+    }
+    
+    // Check for new haptic events (non-blocking)
+    HapticEvent new_event;
+    if (xQueueReceive(haptic_event_queue_, &new_event, 0) == pdPASS) {
+        // Start new haptic event
+        if (motor_) {
+            float torque = new_event.intensity * 2.0f; // Scale intensity to torque
+            motor_->move(torque);
+            current_haptic_event_ = new_event;
+            haptic_event_active_ = true;
+            ESP_LOGI(TAG, "Started haptic event: intensity=%.2f, duration=%ums", 
+                     new_event.intensity, new_event.duration_ms);
+        }
+    }
 }

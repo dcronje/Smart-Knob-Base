@@ -18,6 +18,12 @@
 #define MOTOR_TEMP_COOLDOWN       35.0f   // °C - Re-enable after cooling
 #define TEMP_CHECK_INTERVAL_MS    1000    // Check temperature every 1 second
 
+struct TemperatureConfig {
+    float warningTemp;                               // Warning temperature threshold (°C)
+    float criticalTemp;                              // Critical temperature threshold (°C)
+    bool autoShutdown;                               // Enable automatic shutdown on critical temp
+};
+
 class TemperatureMonitorService : public ServiceInterface {
 public:
     struct Config {
@@ -58,6 +64,8 @@ public:
     
     // ---- Configuration ----
     void setConfig(const Config& cfg);
+    bool setTemperatureConfig(TemperatureConfig config);
+    TemperatureConfig getCurrentTemperatureConfig() const;
 
 private:
     static void task_trampoline(void* arg) { 
@@ -95,4 +103,9 @@ private:
     
     // Status tracking
     bool was_critical_{false};  // Track if we were in critical state
+    
+    // Temperature Configuration
+    float configWarningTemp_{MOTOR_TEMP_WARNING};          // Configured warning threshold
+    float configCriticalTemp_{MOTOR_TEMP_CRITICAL};         // Configured critical threshold
+    bool configAutoShutdown_{true};                         // Configured auto-shutdown setting
 };

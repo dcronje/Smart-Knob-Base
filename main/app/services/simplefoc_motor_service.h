@@ -42,6 +42,20 @@ struct Haptics {
     std::optional<int> globalAngleRevolutionsOffset;  // Multi-revolution offset
 };
 
+struct MotorConfig {
+    bool enabled;                                    // Motor enabled/disabled
+    float maxTorque;                                 // Maximum torque output (0.0-10.0)
+    float velocityLimit;                             // Velocity limit (0.0-10000.0)
+    bool calibrationStatus;                          // Calibration status
+    struct PIDGains {
+        float p;                                     // Proportional gain
+        float i;                                     // Integral gain  
+        float d;                                     // Derivative gain
+        float outputRamp;                            // Output ramp
+        float limit;                                 // Output limit
+    } pidGains;
+};
+
 class SimpleFOCMotorService : public ServiceInterface {
 public:
 
@@ -81,6 +95,7 @@ public:
     float getAngle() const;
 
     bool setHaptics(Haptics haptics);
+    bool setMotorConfig(MotorConfig config);
 
     void setDetentCount(int detentCount);      // Change number of detents on the fly
     void enableHaptics(bool enabled);           // Enable/disable haptics on the fly
@@ -119,6 +134,22 @@ public:
     
     // ---- Current Haptics Configuration ----
     Haptics getCurrentHaptics() const;          // Get current haptics configuration
+    
+    // ---- Current Motor Configuration ----
+    MotorConfig getCurrentMotorConfig() const;  // Get current motor configuration
+    
+    // ---- Direct Motor Control ----
+    void applyTorque(float torque);  // Apply direct torque for haptic events
+    
+    // ---- Haptic Event Queue ----
+    struct HapticEvent {
+        float intensity;
+        uint32_t duration_ms;
+        uint32_t timestamp_ms;
+    };
+    
+    void queueHapticEvent(float intensity, uint32_t duration_ms = 50);
+    void processHapticEvents();  // Call this from the main task loop
 
 private:
 
@@ -147,6 +178,19 @@ private:
     float secondEndStopAngle_{0.0f};
     float strength_{1.5f};
     bool snapDetents_{false};
+    
+    // Motor Configuration
+    bool motorEnabled_{true};                                 // Motor enabled/disabled
+    float motorMaxTorque_{5.0f};                              // Maximum torque output
+    float motorVelocityLimit_{10000.0f};                      // Velocity limit
+    bool motorCalibrationStatus_{false};                      // Calibration status
+    struct MotorPIDGains {
+        float p{4.0f};                                        // Proportional gain
+        float i{0.0f};                                        // Integral gain
+        float d{0.04f};                                       // Derivative gain
+        float outputRamp{10000.0f};                           // Output ramp
+        float limit{10.0f};                                   // Output limit
+    } motorPidGains_;
 
     // Calculated
     float detentSpacingDeg_{1.0f};
@@ -172,6 +216,11 @@ private:
     TemperatureStatus current_temp_status_{TEMP_NORMAL};
     float current_temperature_{25.0f};
     
+    // Haptic event queue
+    QueueHandle_t haptic_event_queue_{nullptr};
+    HapticEvent current_haptic_event_{0.0f, 0, 0};
+    bool haptic_event_active_{false};
+    
     // Event callbacks
     AngleChangeCallback angle_change_callback_{nullptr};
     DetentReachedCallback detent_reached_callback_{nullptr};
@@ -185,6 +234,7 @@ private:
 
     float radToDeg(float rad);
     int getClosestHapticItem(LoopValues values);
+    int getCurrentHapticItemIfNearCenter(LoopValues values, float threshold_degrees = 0.5f);
     float getCenterOfClosestHapticItem(LoopValues values);
     void generateEvents(LoopValues values);
     float getDistanceFromCenterOfClosestHapticItem(LoopValues values);

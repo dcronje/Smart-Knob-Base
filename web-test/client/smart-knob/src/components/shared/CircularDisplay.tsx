@@ -52,12 +52,12 @@ export const AngleIndicator: React.FC<AngleIndicatorProps> = ({
   const centerX = 100
   const centerY = 100
   const radius = 90
-  // Rotate by 90° so 0° is at the bottom
-  const angleRad = ((angle + 90) * Math.PI) / 180
+  // Rotate by 180° so 0° is at the bottom, and invert direction
+  const angleRad = ((-angle + 180) * Math.PI) / 180
   
-  const outerX = centerX + radius * Math.sin(angleRad)
+  const outerX = centerX - radius * Math.sin(angleRad)
   const outerY = centerY - radius * Math.cos(angleRad)
-  const innerX = centerX + (radius - innerRadius) * Math.sin(angleRad)
+  const innerX = centerX - (radius - innerRadius) * Math.sin(angleRad)
   const innerY = centerY - (radius - innerRadius) * Math.cos(angleRad)
   
   return (

@@ -16,11 +16,11 @@
 #define MSG_TYPE_HAPTICS_CONFIG 0x01
 #define MSG_TYPE_LIGHTING_CONFIG 0x02
 #define MSG_TYPE_TEMPERATURE_CONFIG 0x03
-#define MSG_TYPE_SMARTKNOB_CONFIG 0x04
+#define MSG_TYPE_MOTOR_CONFIG 0x04
 #define MSG_TYPE_REQUEST_HAPTICS_CONFIG 0x05
 #define MSG_TYPE_REQUEST_LIGHTING_CONFIG 0x06
 #define MSG_TYPE_REQUEST_TEMPERATURE_CONFIG 0x07
-#define MSG_TYPE_REQUEST_SMARTKNOB_CONFIG 0x08
+#define MSG_TYPE_REQUEST_MOTOR_CONFIG 0x08
 #define MSG_TYPE_REQUEST_STATE 0x09
 #define MSG_TYPE_HAPTICS_CONFIGURED_EVENT 0x10
 #define MSG_TYPE_LIGHTING_CONFIGURED_EVENT 0x11
@@ -52,6 +52,43 @@ typedef struct {
     float first_end_stop;
     float second_end_stop;
 } SimpleHapticsConfig;
+
+typedef struct {
+    bool enabled;
+    float max_torque;
+    float velocity_limit;
+    bool calibration_status;
+    float pid_p;
+    float pid_i;
+    float pid_d;
+    float pid_output_ramp;
+    float pid_limit;
+} SimpleMotorConfig;
+
+typedef struct {
+    float warning_temp;
+    float critical_temp;
+    bool auto_shutdown;
+} SimpleTemperatureConfig;
+
+typedef struct {
+    int mode;
+    int red;
+    int green;
+    int blue;
+    int brightness;
+    int animation_speed;
+} SimpleLightingConfig;
+
+typedef struct {
+    int event_type;     // Event type (0=tick, 1=double tick, 2=long press, etc.)
+    float intensity;    // Event intensity (0.0-1.0)
+} SimpleHapticEvent;
+
+typedef struct {
+    int event_type;     // Event type (0=flash, 1=double flash, 2=long flash, etc.)
+    float intensity;    // Event intensity (0.0-1.0)
+} SimpleLightEvent;
 
 // Message framing constants
 #define UART_START_BYTE 0xAA
@@ -87,16 +124,25 @@ public:
     
     // Set callback functions for incoming messages
     void setHapticsConfigCallback(void (*callback)(const SimpleHapticsConfig&));
-    void setLightingConfigCallback(void (*callback)(const void*)); // TODO: Define SimpleLightingConfig
-    void setTemperatureConfigCallback(void (*callback)(const void*)); // TODO: Define SimpleTemperatureConfig
+    void setMotorConfigCallback(void (*callback)(const SimpleMotorConfig&));
+    void setTemperatureConfigCallback(void (*callback)(const SimpleTemperatureConfig&));
+    void setLightingConfigCallback(void (*callback)(const SimpleLightingConfig&));
     void setHapticEventCallback(void (*callback)(const void*)); // TODO: Define SimpleHapticEvent
     void setLightEventCallback(void (*callback)(const void*)); // TODO: Define SimpleLightEvent
     
-    // Set callback function to get current haptics config
+    // Set callback functions to get current configs
     void setGetCurrentHapticsCallback(SimpleHapticsConfig (*callback)());
+    void setGetCurrentMotorCallback(SimpleMotorConfig (*callback)());
+    void setGetCurrentTemperatureCallback(SimpleTemperatureConfig (*callback)());
+    void setGetCurrentLightingCallback(SimpleLightingConfig (*callback)());
     
     // Helper function to convert Haptics to SimpleHapticsConfig
     SimpleHapticsConfig convertHapticsToSimple(const Haptics& haptics);
+
+    // Send current configs for simple protocol responses
+    esp_err_t sendCurrentMotorConfig();
+    esp_err_t sendCurrentTemperatureConfig();
+    esp_err_t sendCurrentLightingConfig();
 
 private:
     static constexpr const char* TAG = "UartComm";
@@ -121,13 +167,17 @@ private:
     
     // Callback functions
     void (*haptics_config_callback_)(const SimpleHapticsConfig&) = nullptr;
-    void (*lighting_config_callback_)(const void*) = nullptr;
-    void (*temperature_config_callback_)(const void*) = nullptr;
+    void (*motor_config_callback_)(const SimpleMotorConfig&) = nullptr;
+    void (*temperature_config_callback_)(const SimpleTemperatureConfig&) = nullptr;
+    void (*lighting_config_callback_)(const SimpleLightingConfig&) = nullptr;
     void (*haptic_event_callback_)(const void*) = nullptr;
     void (*light_event_callback_)(const void*) = nullptr;
     
-    // Callback to get current haptics config
+    // Callbacks to get current configs
     SimpleHapticsConfig (*get_current_haptics_callback_)() = nullptr;
+    SimpleMotorConfig (*get_current_motor_callback_)() = nullptr;
+    SimpleTemperatureConfig (*get_current_temperature_callback_)() = nullptr;
+    SimpleLightingConfig (*get_current_lighting_callback_)() = nullptr;
     
     // Task function
     static void task_trampoline(void* arg);
@@ -146,5 +196,8 @@ private:
     
     // Simple protocol decoding
     SimpleHapticsConfig decodeHapticsConfigSimple(const uint8_t* data, size_t length);
+    SimpleMotorConfig decodeMotorConfigSimple(const uint8_t* data, size_t length);
+    SimpleTemperatureConfig decodeTemperatureConfigSimple(const uint8_t* data, size_t length);
+    SimpleLightingConfig decodeLightingConfigSimple(const uint8_t* data, size_t length);
     
 };

@@ -277,6 +277,7 @@ export type HapticsConfig = Config & {
   __typename?: 'HapticsConfig';
   /** Starting angle in degrees */
   angle: Scalars['Float']['output'];
+  configId: Scalars['String']['output'];
   /** Configuration description */
   description?: Maybe<Scalars['String']['output']>;
   /** Number of detents */
@@ -285,6 +286,8 @@ export type HapticsConfig = Config & {
   firstEndStop?: Maybe<Scalars['Float']['output']>;
   /** Additional revolutions for global angle tracking */
   globalAngleRevolutionsOffset?: Maybe<Scalars['Int']['output']>;
+  /** Unique identifier for cache normalization */
+  id: Scalars['ID']['output'];
   /** Whether this config is currently active */
   isActive: Scalars['Boolean']['output'];
   /** Configuration name */
@@ -509,7 +512,7 @@ export type Mutation = {
   /** Send haptic event to SmartKnob device */
   sendHapticEvent: SmartKnobResponse;
   /** Send haptics configuration to SmartKnob device */
-  sendHapticsConfig: Scalars['Boolean']['output'];
+  sendHapticsConfig: HapticsConfig;
   /** Send light event to SmartKnob device */
   sendLightEvent: SmartKnobResponse;
   /** Send lighting configuration to SmartKnob device */
@@ -1178,7 +1181,7 @@ export type EventsSubscription = { __typename?: 'Subscription', event:
 
 export type SmartKnobResponseFragmentFragment = { __typename?: 'SmartKnobResponse', success: boolean, message?: string | null, error?: string | null };
 
-export type HapticsConfigFragmentFragment = { __typename?: 'HapticsConfig', name: string, description?: string | null, isActive: boolean, angle: number, detentCount?: number | null, snapDetents?: boolean | null, strength?: number | null, firstEndStop?: number | null, secondEndStop?: number | null, globalAngleRevolutionsOffset?: number | null };
+export type HapticsConfigFragmentFragment = { __typename?: 'HapticsConfig', id: string, name: string, description?: string | null, isActive: boolean, configId: string, angle: number, detentCount?: number | null, snapDetents?: boolean | null, strength?: number | null, firstEndStop?: number | null, secondEndStop?: number | null, globalAngleRevolutionsOffset?: number | null };
 
 export type SendHapticEventMutationVariables = Exact<{
   deviceId: Scalars['String']['input'];
@@ -1193,14 +1196,14 @@ export type GetHapticsConfigQueryVariables = Exact<{
 }>;
 
 
-export type GetHapticsConfigQuery = { __typename?: 'Query', currentHapticsConfig?: { __typename?: 'HapticsConfig', name: string, description?: string | null, isActive: boolean, angle: number, detentCount?: number | null, snapDetents?: boolean | null, strength?: number | null, firstEndStop?: number | null, secondEndStop?: number | null, globalAngleRevolutionsOffset?: number | null } | null };
+export type GetHapticsConfigQuery = { __typename?: 'Query', currentHapticsConfig?: { __typename?: 'HapticsConfig', id: string, name: string, description?: string | null, isActive: boolean, configId: string, angle: number, detentCount?: number | null, snapDetents?: boolean | null, strength?: number | null, firstEndStop?: number | null, secondEndStop?: number | null, globalAngleRevolutionsOffset?: number | null } | null };
 
 export type SetHapticsConfigMutationVariables = Exact<{
   config: HapticsConfigInput;
 }>;
 
 
-export type SetHapticsConfigMutation = { __typename?: 'Mutation', sendHapticsConfig: boolean };
+export type SetHapticsConfigMutation = { __typename?: 'Mutation', sendHapticsConfig: { __typename?: 'HapticsConfig', id: string, name: string, description?: string | null, isActive: boolean, configId: string, angle: number, detentCount?: number | null, snapDetents?: boolean | null, strength?: number | null, firstEndStop?: number | null, secondEndStop?: number | null, globalAngleRevolutionsOffset?: number | null } };
 
 export const SmartKnobStatusFragmentFragmentDoc = gql`
     fragment SmartKnobStatusFragment on SmartKnobStatus {
@@ -1404,9 +1407,11 @@ export const SmartKnobResponseFragmentFragmentDoc = gql`
     `;
 export const HapticsConfigFragmentFragmentDoc = gql`
     fragment HapticsConfigFragment on HapticsConfig {
+  id
   name
   description
   isActive
+  configId
   angle
   detentCount
   snapDetents
@@ -2083,9 +2088,11 @@ export type GetHapticsConfigSuspenseQueryHookResult = ReturnType<typeof useGetHa
 export type GetHapticsConfigQueryResult = Apollo.QueryResult<GetHapticsConfigQuery, GetHapticsConfigQueryVariables>;
 export const SetHapticsConfigDocument = gql`
     mutation SetHapticsConfig($config: HapticsConfigInput!) {
-  sendHapticsConfig(config: $config)
+  sendHapticsConfig(config: $config) {
+    ...HapticsConfigFragment
+  }
 }
-    `;
+    ${HapticsConfigFragmentFragmentDoc}`;
 export type SetHapticsConfigMutationFn = Apollo.MutationFunction<SetHapticsConfigMutation, SetHapticsConfigMutationVariables>;
 
 /**

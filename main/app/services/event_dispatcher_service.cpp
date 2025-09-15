@@ -72,17 +72,37 @@ void EventDispatcherService::onAngleChange(float angle, float global_angle, int3
     EventDispatcherService* instance = getInstance();
     if (!instance || !instance->uart_service_ || !instance->motor_service_) return;
     
-    // Throttle angle change events to prevent flooding
+    // Adaptive throttling for angle change events
     static uint32_t last_angle_event_time = 0;
+    static uint32_t event_count = 0;
+    static uint32_t throttle_window_start = 0;
     uint32_t current_time = esp_timer_get_time() / 1000; // Convert to milliseconds
     
-    if (current_time - last_angle_event_time < 50) { // Only send every 50ms
+    // Reset counter every 1000ms
+    if (current_time - throttle_window_start > 1000) {
+        throttle_window_start = current_time;
+        event_count = 0;
+    }
+    
+    // Adaptive throttling: more restrictive as frequency increases
+    uint32_t min_interval = 20; // Base interval: 20ms (50 events/sec max)
+    if (event_count > 30) {
+        min_interval = 50; // Reduce to 20 events/sec if we're sending too many
+    } else if (event_count > 20) {
+        min_interval = 33; // Reduce to 30 events/sec
+    }
+    
+    if (current_time - last_angle_event_time < min_interval) {
         return;
     }
-    last_angle_event_time = current_time;
     
-    // Simple protocol: pack angle change data
-    struct {
+    last_angle_event_time = current_time;
+    event_count++;
+    
+    // Payload: [id_len][id_bytes...][event struct]
+    const std::string cfgId = instance->motor_service_->getCurrentConfigId();
+    const uint8_t id_len = static_cast<uint8_t>(std::min<size_t>(cfgId.size(), 32));
+    struct __attribute__((packed)) AngleEventPayload {
         float angle;
         float global_angle;
         int32_t item_index;
@@ -90,8 +110,16 @@ void EventDispatcherService::onAngleChange(float angle, float global_angle, int3
         int32_t rotation_direction;
         float angle_past_item;
     } event_data = {angle, global_angle, item_index, prev_item_index, rotation_direction, angle_past_item};
-    
-    instance->uart_service_->sendSimpleEventWithPriority(MSG_TYPE_ANGLE_CHANGE_EVENT, &event_data, sizeof(event_data));
+    uint8_t buffer[1 + 32 + sizeof(event_data)];
+    size_t offset = 0;
+    buffer[offset++] = id_len;
+    if (id_len > 0) {
+        memcpy(&buffer[offset], cfgId.data(), id_len);
+        offset += id_len;
+    }
+    memcpy(&buffer[offset], &event_data, sizeof(event_data));
+    offset += sizeof(event_data);
+    instance->uart_service_->sendSimpleEventWithPriority(MSG_TYPE_ANGLE_CHANGE_EVENT, buffer, offset);
 }
 
 void EventDispatcherService::onDetentReached(float angle, float global_angle, int32_t item_index, 
@@ -99,8 +127,10 @@ void EventDispatcherService::onDetentReached(float angle, float global_angle, in
     EventDispatcherService* instance = getInstance();
     if (!instance || !instance->uart_service_ || !instance->motor_service_) return;
     
-    // Simple protocol: pack detent reached data
-    struct {
+    // Payload: [id_len][id_bytes...][event struct]
+    const std::string cfgId = instance->motor_service_->getCurrentConfigId();
+    const uint8_t id_len = static_cast<uint8_t>(std::min<size_t>(cfgId.size(), 32));
+    struct __attribute__((packed)) DetentEventPayload {
         float angle;
         float global_angle;
         int32_t item_index;
@@ -108,8 +138,16 @@ void EventDispatcherService::onDetentReached(float angle, float global_angle, in
         int32_t rotation_direction;
         float angle_past_item;
     } event_data = {angle, global_angle, item_index, prev_item_index, rotation_direction, angle_past_item};
-    
-    instance->uart_service_->sendSimpleEventWithPriority(MSG_TYPE_DETENT_REACHED_EVENT, &event_data, sizeof(event_data));
+    uint8_t buffer[1 + 32 + sizeof(event_data)];
+    size_t offset = 0;
+    buffer[offset++] = id_len;
+    if (id_len > 0) {
+        memcpy(&buffer[offset], cfgId.data(), id_len);
+        offset += id_len;
+    }
+    memcpy(&buffer[offset], &event_data, sizeof(event_data));
+    offset += sizeof(event_data);
+    instance->uart_service_->sendSimpleEventWithPriority(MSG_TYPE_DETENT_REACHED_EVENT, buffer, offset);
 }
 
 void EventDispatcherService::onSnapPointReached(float angle, float global_angle, int32_t item_index, 
@@ -117,8 +155,10 @@ void EventDispatcherService::onSnapPointReached(float angle, float global_angle,
     EventDispatcherService* instance = getInstance();
     if (!instance || !instance->uart_service_ || !instance->motor_service_) return;
     
-    // Simple protocol: pack snap point reached data
-    struct {
+    // Payload: [id_len][id_bytes...][event struct]
+    const std::string cfgId = instance->motor_service_->getCurrentConfigId();
+    const uint8_t id_len = static_cast<uint8_t>(std::min<size_t>(cfgId.size(), 32));
+    struct __attribute__((packed)) SnapEventPayload {
         float angle;
         float global_angle;
         int32_t item_index;
@@ -126,8 +166,16 @@ void EventDispatcherService::onSnapPointReached(float angle, float global_angle,
         int32_t rotation_direction;
         float angle_past_item;
     } event_data = {angle, global_angle, item_index, prev_item_index, rotation_direction, angle_past_item};
-    
-    instance->uart_service_->sendSimpleEventWithPriority(MSG_TYPE_SNAP_POINT_REACHED_EVENT, &event_data, sizeof(event_data));
+    uint8_t buffer[1 + 32 + sizeof(event_data)];
+    size_t offset = 0;
+    buffer[offset++] = id_len;
+    if (id_len > 0) {
+        memcpy(&buffer[offset], cfgId.data(), id_len);
+        offset += id_len;
+    }
+    memcpy(&buffer[offset], &event_data, sizeof(event_data));
+    offset += sizeof(event_data);
+    instance->uart_service_->sendSimpleEventWithPriority(MSG_TYPE_SNAP_POINT_REACHED_EVENT, buffer, offset);
 }
 
 void EventDispatcherService::onEndStopReached(float angle, float global_angle, int32_t item_index, 
@@ -135,8 +183,10 @@ void EventDispatcherService::onEndStopReached(float angle, float global_angle, i
     EventDispatcherService* instance = getInstance();
     if (!instance || !instance->uart_service_ || !instance->motor_service_) return;
     
-    // Simple protocol: pack end stop reached data
-    struct {
+    // Payload: [id_len][id_bytes...][event struct]
+    const std::string cfgId = instance->motor_service_->getCurrentConfigId();
+    const uint8_t id_len = static_cast<uint8_t>(std::min<size_t>(cfgId.size(), 32));
+    struct __attribute__((packed)) EndStopEventPayload {
         float angle;
         float global_angle;
         int32_t item_index;
@@ -144,8 +194,16 @@ void EventDispatcherService::onEndStopReached(float angle, float global_angle, i
         int32_t rotation_direction;
         float angle_past_item;
     } event_data = {angle, global_angle, item_index, prev_item_index, rotation_direction, angle_past_item};
-    
-    instance->uart_service_->sendSimpleEventWithPriority(MSG_TYPE_END_STOP_REACHED_EVENT, &event_data, sizeof(event_data));
+    uint8_t buffer[1 + 32 + sizeof(event_data)];
+    size_t offset = 0;
+    buffer[offset++] = id_len;
+    if (id_len > 0) {
+        memcpy(&buffer[offset], cfgId.data(), id_len);
+        offset += id_len;
+    }
+    memcpy(&buffer[offset], &event_data, sizeof(event_data));
+    offset += sizeof(event_data);
+    instance->uart_service_->sendSimpleEventWithPriority(MSG_TYPE_END_STOP_REACHED_EVENT, buffer, offset);
 }
 
 // Temperature event handler

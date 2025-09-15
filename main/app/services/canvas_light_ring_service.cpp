@@ -275,4 +275,97 @@ void CanvasLightRingService::renderAnimation() {
 void CanvasLightRingService::updateTaskWrapper(void* params) {
     CanvasLightRingService* service = static_cast<CanvasLightRingService*>(params);
     service->updateTask(params);
+}
+
+bool CanvasLightRingService::setLightingConfig(LightingConfig config) {
+    ESP_LOGI(TAG, "setLightingConfig called with mode=%d, RGB=(%d,%d,%d), brightness=%d%%, speed=%d%%", 
+             config.mode, config.red, config.green, config.blue, 
+             config.brightness, config.animationSpeed);
+    
+    // ===== VALIDATION PHASE =====
+    // Validate all inputs before setting any values
+    
+    // Validate mode (must be 0-10)
+    if (config.mode < 0 || config.mode > 10) {
+        ESP_LOGE(TAG, "Invalid mode: %d (must be 0-10)", config.mode);
+        return false;
+    }
+    
+    // Validate RGB components (must be 0-255)
+    if (config.red < 0 || config.red > 255) {
+        ESP_LOGE(TAG, "Invalid red component: %d (must be 0-255)", config.red);
+        return false;
+    }
+    if (config.green < 0 || config.green > 255) {
+        ESP_LOGE(TAG, "Invalid green component: %d (must be 0-255)", config.green);
+        return false;
+    }
+    if (config.blue < 0 || config.blue > 255) {
+        ESP_LOGE(TAG, "Invalid blue component: %d (must be 0-255)", config.blue);
+        return false;
+    }
+    
+    // Validate brightness (must be 0-100)
+    if (config.brightness < 0 || config.brightness > 100) {
+        ESP_LOGE(TAG, "Invalid brightness: %d%% (must be 0-100)", config.brightness);
+        return false;
+    }
+    
+    // Validate animation speed (must be 0-100)
+    if (config.animationSpeed < 0 || config.animationSpeed > 100) {
+        ESP_LOGE(TAG, "Invalid animation speed: %d%% (must be 0-100)", config.animationSpeed);
+        return false;
+    }
+    
+    // ===== APPLICATION PHASE =====
+    // All validation passed, now apply the values
+    
+    ESP_LOGI(TAG, "Applying lighting configuration:");
+    ESP_LOGI(TAG, "  Mode: %d", config.mode);
+    ESP_LOGI(TAG, "  RGB Color: (%d, %d, %d)", config.red, config.green, config.blue);
+    ESP_LOGI(TAG, "  Brightness: %d%%", config.brightness);
+    ESP_LOGI(TAG, "  Animation Speed: %d%%", config.animationSpeed);
+    
+    // Apply lighting configuration
+    configMode_ = config.mode;
+    configRed_ = config.red;
+    configGreen_ = config.green;
+    configBlue_ = config.blue;
+    configBrightness_ = config.brightness;
+    configAnimationSpeed_ = config.animationSpeed;
+    
+    // Apply to the light ring service
+    // Convert brightness percentage to 0.0-1.0 range
+    float brightnessFloat = config.brightness / 100.0f;
+    setBrightness(brightnessFloat);
+    
+    // Set background color based on RGB values
+    RGBColor newColor(config.red, config.green, config.blue);
+    setBackgroundColor(newColor);
+    
+    // Create animation config based on mode
+    AnimationConfig animConfig;
+    animConfig.type = static_cast<AnimationType>(config.mode);
+    animConfig.startColor = newColor;
+    animConfig.endColor = newColor;
+    animConfig.speed = config.animationSpeed / 100.0f; // Convert to 0.0-1.0 range
+    animConfig.loop = true;
+    
+    // Set the animation
+    setAnimation(animConfig);
+    
+    ESP_LOGI(TAG, "Lighting configuration applied successfully - returning true");
+    return true;
+}
+
+LightingConfig CanvasLightRingService::getCurrentLightingConfig() const {
+    LightingConfig currentLightingConfig = {
+        .mode = configMode_,
+        .red = configRed_,
+        .green = configGreen_,
+        .blue = configBlue_,
+        .brightness = configBrightness_,
+        .animationSpeed = configAnimationSpeed_
+    };
+    return currentLightingConfig;
 } 

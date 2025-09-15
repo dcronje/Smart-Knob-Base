@@ -308,3 +308,59 @@ void TemperatureMonitorService::setConfig(const Config& cfg) {
 void TemperatureMonitorService::setTemperatureChangeCallback(TemperatureChangeCallback callback) {
     temperature_change_callback_ = callback;
 }
+
+bool TemperatureMonitorService::setTemperatureConfig(TemperatureConfig config) {
+    ESP_LOGI(TAG, "setTemperatureConfig called with warning=%.1f°C, critical=%.1f°C", 
+             config.warningTemp, config.criticalTemp);
+    
+    // ===== VALIDATION PHASE =====
+    // Validate all inputs before setting any values
+    
+    // Validate warning temperature (must be reasonable range)
+    if (config.warningTemp < 0.0f || config.warningTemp > 100.0f) {
+        ESP_LOGE(TAG, "Invalid warning temperature: %.1f°C (must be 0.0-100.0)", config.warningTemp);
+        return false;
+    }
+    
+    // Validate critical temperature (must be reasonable range and > warning)
+    if (config.criticalTemp < 0.0f || config.criticalTemp > 100.0f) {
+        ESP_LOGE(TAG, "Invalid critical temperature: %.1f°C (must be 0.0-100.0)", config.criticalTemp);
+        return false;
+    }
+    
+    if (config.criticalTemp <= config.warningTemp) {
+        ESP_LOGE(TAG, "Critical temperature (%.1f°C) must be greater than warning temperature (%.1f°C)", 
+                 config.criticalTemp, config.warningTemp);
+        return false;
+    }
+    
+    // ===== APPLICATION PHASE =====
+    // All validation passed, now apply the values
+    
+    ESP_LOGI(TAG, "Applying temperature configuration:");
+    ESP_LOGI(TAG, "  Warning Temperature: %.1f°C", config.warningTemp);
+    ESP_LOGI(TAG, "  Critical Temperature: %.1f°C", config.criticalTemp);
+    ESP_LOGI(TAG, "  Auto Shutdown: %s", config.autoShutdown ? "enabled" : "disabled");
+    
+    // Apply temperature configuration
+    configWarningTemp_ = config.warningTemp;
+    configCriticalTemp_ = config.criticalTemp;
+    configAutoShutdown_ = config.autoShutdown;
+    
+    // Update the service config to use the new thresholds
+    cfg_.warning_threshold = configWarningTemp_;
+    cfg_.critical_threshold = configCriticalTemp_;
+    // Note: cooldown threshold is typically fixed at a reasonable value below warning
+    
+    ESP_LOGI(TAG, "Temperature configuration applied successfully - returning true");
+    return true;
+}
+
+TemperatureConfig TemperatureMonitorService::getCurrentTemperatureConfig() const {
+    TemperatureConfig currentTempConfig = {
+        .warningTemp = configWarningTemp_,
+        .criticalTemp = configCriticalTemp_,
+        .autoShutdown = configAutoShutdown_
+    };
+    return currentTempConfig;
+}

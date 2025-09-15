@@ -259,10 +259,76 @@ void UartCommunicationService::processMessage(const uint8_t* data, size_t length
         case MSG_TYPE_REQUEST_HAPTICS_CONFIG: // Request Haptics Config
             ESP_LOGI(TAG, "Received request for haptics config (MSG_TYPE 0x05)");
             // Send current haptics config back
-            if (haptics_config_callback_) {
+            if (get_current_haptics_callback_) {
                 sendCurrentHapticsConfig();
             } else {
                 ESP_LOGW(TAG, "Haptics config callback is null - cannot retrieve current config");
+            }
+            break;
+            
+        case MSG_TYPE_MOTOR_CONFIG: // Motor Config
+            ESP_LOGI(TAG, "Processing motor config message");
+            if (motor_config_callback_) {
+                SimpleMotorConfig motor_config = decodeMotorConfigSimple(payload, payload_length);
+                ESP_LOGI(TAG, "Calling motor config callback");
+                motor_config_callback_(motor_config);
+                ESP_LOGI(TAG, "Motor config callback completed");
+            } else {
+                ESP_LOGW(TAG, "Motor config callback is null!");
+            }
+            break;
+            
+        case MSG_TYPE_REQUEST_MOTOR_CONFIG: // Request Motor Config
+            ESP_LOGI(TAG, "Received request for motor config (MSG_TYPE 0x08)");
+            // Send current motor config back
+            if (get_current_motor_callback_) {
+                sendCurrentMotorConfig();
+            } else {
+                ESP_LOGW(TAG, "Motor config callback is null - cannot retrieve current config");
+            }
+            break;
+            
+        case MSG_TYPE_TEMPERATURE_CONFIG: // Temperature Config
+            ESP_LOGI(TAG, "Processing temperature config message");
+            if (temperature_config_callback_) {
+                SimpleTemperatureConfig temp_config = decodeTemperatureConfigSimple(payload, payload_length);
+                ESP_LOGI(TAG, "Calling temperature config callback");
+                temperature_config_callback_(temp_config);
+                ESP_LOGI(TAG, "Temperature config callback completed");
+            } else {
+                ESP_LOGW(TAG, "Temperature config callback is null!");
+            }
+            break;
+            
+        case MSG_TYPE_REQUEST_TEMPERATURE_CONFIG: // Request Temperature Config
+            ESP_LOGI(TAG, "Received request for temperature config (MSG_TYPE 0x07)");
+            // Send current temperature config back
+            if (get_current_temperature_callback_) {
+                sendCurrentTemperatureConfig();
+            } else {
+                ESP_LOGW(TAG, "Temperature config callback is null - cannot retrieve current config");
+            }
+            break;
+            
+        case MSG_TYPE_LIGHTING_CONFIG: // Lighting Config
+            ESP_LOGI(TAG, "Processing lighting config message");
+            if (lighting_config_callback_) {
+                SimpleLightingConfig lighting_config = decodeLightingConfigSimple(payload, payload_length);
+                ESP_LOGI(TAG, "Calling lighting config callback");
+                lighting_config_callback_(lighting_config);
+                ESP_LOGI(TAG, "Lighting config callback completed");
+            } else {
+                ESP_LOGW(TAG, "Lighting config callback is null!");
+            }
+            break;
+            
+        case MSG_TYPE_REQUEST_LIGHTING_CONFIG: // Request Lighting Config
+            ESP_LOGI(TAG, "Received request for lighting config (MSG_TYPE 0x06)");
+            // Send current lighting config back
+            if (get_current_lighting_callback_) {
+                sendCurrentLightingConfig();
+            } else {
+                ESP_LOGW(TAG, "Lighting config callback is null - cannot retrieve current config");
             }
             break;
             
@@ -489,13 +555,9 @@ void UartCommunicationService::setHapticsConfigCallback(void (*callback)(const S
     haptics_config_callback_ = callback;
 }
 
-void UartCommunicationService::setLightingConfigCallback(void (*callback)(const void*)) {
-    lighting_config_callback_ = callback;
-}
+// (duplicate removed)
 
-void UartCommunicationService::setTemperatureConfigCallback(void (*callback)(const void*)) {
-    temperature_config_callback_ = callback;
-}
+// (duplicate removed)
 
 void UartCommunicationService::setHapticEventCallback(void (*callback)(const void*)) {
     haptic_event_callback_ = callback;
@@ -591,7 +653,7 @@ MessagePriority UartCommunicationService::getMessagePriority(uint8_t msgType) {
         case MSG_TYPE_HAPTICS_CONFIG:
         case MSG_TYPE_LIGHTING_CONFIG:
         case MSG_TYPE_TEMPERATURE_CONFIG:
-        case MSG_TYPE_SMARTKNOB_CONFIG:
+        case MSG_TYPE_MOTOR_CONFIG:
         case MSG_TYPE_HAPTICS_CONFIGURED_EVENT:
         case MSG_TYPE_LIGHTING_CONFIGURED_EVENT:
         case MSG_TYPE_TEMPERATURE_CONFIGURED_EVENT:
@@ -632,4 +694,289 @@ bool UartCommunicationService::shouldDropMessage(MessagePriority priority, size_
             // Drop low priority messages early (>200/512 bytes)
             return tx_buffer_size > 200;
     }
+}
+
+// Callback setter methods
+void UartCommunicationService::setMotorConfigCallback(void (*callback)(const SimpleMotorConfig&)) {
+    motor_config_callback_ = callback;
+}
+
+void UartCommunicationService::setTemperatureConfigCallback(void (*callback)(const SimpleTemperatureConfig&)) {
+    temperature_config_callback_ = callback;
+}
+
+void UartCommunicationService::setLightingConfigCallback(void (*callback)(const SimpleLightingConfig&)) {
+    lighting_config_callback_ = callback;
+}
+
+void UartCommunicationService::setGetCurrentMotorCallback(SimpleMotorConfig (*callback)()) {
+    get_current_motor_callback_ = callback;
+}
+
+void UartCommunicationService::setGetCurrentTemperatureCallback(SimpleTemperatureConfig (*callback)()) {
+    get_current_temperature_callback_ = callback;
+}
+
+void UartCommunicationService::setGetCurrentLightingCallback(SimpleLightingConfig (*callback)()) {
+    get_current_lighting_callback_ = callback;
+}
+
+// Send current config methods
+esp_err_t UartCommunicationService::sendCurrentMotorConfig() {
+    SimpleMotorConfig currentConfig;
+    
+    if (get_current_motor_callback_) {
+        currentConfig = get_current_motor_callback_();
+    } else {
+        // Fallback to default config
+        currentConfig = {
+            .enabled = true,
+            .max_torque = 5.0f,
+            .velocity_limit = 10000.0f,
+            .calibration_status = false,
+            .pid_p = 4.0f,
+            .pid_i = 0.0f,
+            .pid_d = 0.04f,
+            .pid_output_ramp = 10000.0f,
+            .pid_limit = 10.0f
+        };
+    }
+    
+    // Encode the config data
+    uint8_t configData[64]; // Buffer for encoded config
+    size_t offset = 0;
+    
+    // Enabled
+    configData[offset++] = currentConfig.enabled ? 1 : 0;
+    
+    // Max torque
+    memcpy(configData + offset, &currentConfig.max_torque, 4);
+    offset += 4;
+    
+    // Velocity limit
+    memcpy(configData + offset, &currentConfig.velocity_limit, 4);
+    offset += 4;
+    
+    // Calibration status
+    configData[offset++] = currentConfig.calibration_status ? 1 : 0;
+    
+    // PID gains
+    memcpy(configData + offset, &currentConfig.pid_p, 4);
+    offset += 4;
+    memcpy(configData + offset, &currentConfig.pid_i, 4);
+    offset += 4;
+    memcpy(configData + offset, &currentConfig.pid_d, 4);
+    offset += 4;
+    memcpy(configData + offset, &currentConfig.pid_output_ramp, 4);
+    offset += 4;
+    memcpy(configData + offset, &currentConfig.pid_limit, 4);
+    offset += 4;
+    
+    return sendSimpleEventWithPriority(MSG_TYPE_MOTOR_CONFIG, configData, offset);
+}
+
+esp_err_t UartCommunicationService::sendCurrentTemperatureConfig() {
+    SimpleTemperatureConfig currentConfig;
+    
+    if (get_current_temperature_callback_) {
+        currentConfig = get_current_temperature_callback_();
+    } else {
+        // Fallback to default config
+        currentConfig = {
+            .warning_temp = 40.0f,
+            .critical_temp = 50.0f,
+            .auto_shutdown = true
+        };
+    }
+    
+    // Encode the config data
+    uint8_t configData[32]; // Buffer for encoded config
+    size_t offset = 0;
+    
+    // Warning temperature
+    memcpy(configData + offset, &currentConfig.warning_temp, 4);
+    offset += 4;
+    
+    // Critical temperature
+    memcpy(configData + offset, &currentConfig.critical_temp, 4);
+    offset += 4;
+    
+    // Auto shutdown
+    configData[offset++] = currentConfig.auto_shutdown ? 1 : 0;
+    
+    return sendSimpleEventWithPriority(MSG_TYPE_TEMPERATURE_CONFIG, configData, offset);
+}
+
+esp_err_t UartCommunicationService::sendCurrentLightingConfig() {
+    SimpleLightingConfig currentConfig;
+    
+    if (get_current_lighting_callback_) {
+        currentConfig = get_current_lighting_callback_();
+    } else {
+        // Fallback to default config
+        currentConfig = {
+            .mode = 1,
+            .red = 255,
+            .green = 0,
+            .blue = 0,
+            .brightness = 100,
+            .animation_speed = 50
+        };
+    }
+    
+    // Encode the config data
+    uint8_t configData[32]; // Buffer for encoded config
+    size_t offset = 0;
+    
+    // Mode
+    configData[offset++] = currentConfig.mode;
+    
+    // RGB components
+    configData[offset++] = currentConfig.red;
+    configData[offset++] = currentConfig.green;
+    configData[offset++] = currentConfig.blue;
+    
+    // Brightness and animation speed
+    configData[offset++] = currentConfig.brightness;
+    configData[offset++] = currentConfig.animation_speed;
+    
+    return sendSimpleEventWithPriority(MSG_TYPE_LIGHTING_CONFIG, configData, offset);
+}
+
+// Decoding functions
+SimpleMotorConfig UartCommunicationService::decodeMotorConfigSimple(const uint8_t* data, size_t length) {
+    SimpleMotorConfig config = {};
+    
+    if (length < 1) {
+        ESP_LOGW(TAG, "Motor config data too short: %zu bytes", length);
+        return config;
+    }
+    
+    size_t offset = 0;
+    
+    // Enabled
+    if (offset >= length) {
+        ESP_LOGW(TAG, "Motor config data incomplete (enabled)");
+        return config;
+    }
+    config.enabled = data[offset++] != 0;
+    
+    // Max torque
+    if (offset + 4 > length) {
+        ESP_LOGW(TAG, "Motor config data incomplete (max_torque)");
+        return config;
+    }
+    memcpy(&config.max_torque, data + offset, 4);
+    offset += 4;
+    
+    // Velocity limit
+    if (offset + 4 > length) {
+        ESP_LOGW(TAG, "Motor config data incomplete (velocity_limit)");
+        return config;
+    }
+    memcpy(&config.velocity_limit, data + offset, 4);
+    offset += 4;
+    
+    // Calibration status
+    if (offset >= length) {
+        ESP_LOGW(TAG, "Motor config data incomplete (calibration_status)");
+        return config;
+    }
+    config.calibration_status = data[offset++] != 0;
+    
+    // PID gains
+    if (offset + 20 > length) {
+        ESP_LOGW(TAG, "Motor config data incomplete (PID gains)");
+        return config;
+    }
+    memcpy(&config.pid_p, data + offset, 4); offset += 4;
+    memcpy(&config.pid_i, data + offset, 4); offset += 4;
+    memcpy(&config.pid_d, data + offset, 4); offset += 4;
+    memcpy(&config.pid_output_ramp, data + offset, 4); offset += 4;
+    memcpy(&config.pid_limit, data + offset, 4); offset += 4;
+    
+    ESP_LOGI(TAG, "Decoded motor config: enabled=%s, max_torque=%.2f, velocity_limit=%.2f", 
+             config.enabled ? "true" : "false", config.max_torque, config.velocity_limit);
+    
+    return config;
+}
+
+SimpleTemperatureConfig UartCommunicationService::decodeTemperatureConfigSimple(const uint8_t* data, size_t length) {
+    SimpleTemperatureConfig config = {};
+    
+    if (length < 1) {
+        ESP_LOGW(TAG, "Temperature config data too short: %zu bytes", length);
+        return config;
+    }
+    
+    size_t offset = 0;
+    
+    // Warning temperature
+    if (offset + 4 > length) {
+        ESP_LOGW(TAG, "Temperature config data incomplete (warning_temp)");
+        return config;
+    }
+    memcpy(&config.warning_temp, data + offset, 4);
+    offset += 4;
+    
+    // Critical temperature
+    if (offset + 4 > length) {
+        ESP_LOGW(TAG, "Temperature config data incomplete (critical_temp)");
+        return config;
+    }
+    memcpy(&config.critical_temp, data + offset, 4);
+    offset += 4;
+    
+    // Auto shutdown
+    if (offset >= length) {
+        ESP_LOGW(TAG, "Temperature config data incomplete (auto_shutdown)");
+        return config;
+    }
+    config.auto_shutdown = data[offset++] != 0;
+    
+    ESP_LOGI(TAG, "Decoded temperature config: warning=%.1f°C, critical=%.1f°C, auto_shutdown=%s", 
+             config.warning_temp, config.critical_temp, config.auto_shutdown ? "true" : "false");
+    
+    return config;
+}
+
+SimpleLightingConfig UartCommunicationService::decodeLightingConfigSimple(const uint8_t* data, size_t length) {
+    SimpleLightingConfig config = {};
+    
+    if (length < 1) {
+        ESP_LOGW(TAG, "Lighting config data too short: %zu bytes", length);
+        return config;
+    }
+    
+    size_t offset = 0;
+    
+    // Mode
+    if (offset >= length) {
+        ESP_LOGW(TAG, "Lighting config data incomplete (mode)");
+        return config;
+    }
+    config.mode = data[offset++];
+    
+    // RGB components
+    if (offset + 3 > length) {
+        ESP_LOGW(TAG, "Lighting config data incomplete (RGB)");
+        return config;
+    }
+    config.red = data[offset++];
+    config.green = data[offset++];
+    config.blue = data[offset++];
+    
+    // Brightness and animation speed
+    if (offset + 2 > length) {
+        ESP_LOGW(TAG, "Lighting config data incomplete (brightness/speed)");
+        return config;
+    }
+    config.brightness = data[offset++];
+    config.animation_speed = data[offset++];
+    
+    ESP_LOGI(TAG, "Decoded lighting config: mode=%d, RGB=(%d,%d,%d), brightness=%d%%, speed=%d%%", 
+             config.mode, config.red, config.green, config.blue, 
+             config.brightness, config.animation_speed);
+    
+    return config;
 }

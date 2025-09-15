@@ -1,8 +1,10 @@
 # Haptics Configuration Fragment
 fragment HapticsConfigFragment on HapticsConfig {
+  id
   name
   description
   isActive
+  configId
   angle
   detentCount
   snapDetents
@@ -29,5 +31,7 @@ query GetHapticsConfig($deviceId: String!) {
 
 # Mutation to send haptics configuration
 mutation SetHapticsConfig($config: HapticsConfigInput!) {
-  sendHapticsConfig(config: $config)
+  sendHapticsConfig(config: $config) {
+    ...HapticsConfigFragment
+  }
 }

@@ -23,6 +23,16 @@ struct AnimationConfig {
     uint32_t duration = 0; // 0 = infinite
 };
 
+// Lighting configuration for UART communication
+struct LightingConfig {
+    int mode;                                        // Animation mode (0-10)
+    int red;                                         // Red component (0-255)
+    int green;                                       // Green component (0-255)
+    int blue;                                        // Blue component (0-255)
+    int brightness;                                  // Brightness (0-100)
+    int animationSpeed;                              // Animation speed (0-100)
+};
+
 // Canvas-based Light Ring Service
 class CanvasLightRingService {
 public:
@@ -47,6 +57,10 @@ public:
     // Service properties
     uint8_t getNumLeds() const { return numLeds; }
     float getBrightness() const { return brightness; }
+    
+    // Configuration management
+    bool setLightingConfig(LightingConfig config);
+    LightingConfig getCurrentLightingConfig() const;
     
 private:
     // Configuration
@@ -73,4 +87,12 @@ private:
     void updateTask(void* params);
     void renderAnimation();
     static void updateTaskWrapper(void* params);
+    
+    // Lighting Configuration
+    int configMode_{1};                                         // Configured animation mode
+    int configRed_{255};                                        // Configured red component
+    int configGreen_{0};                                        // Configured green component
+    int configBlue_{0};                                         // Configured blue component
+    int configBrightness_{100};                                 // Configured brightness
+    int configAnimationSpeed_{50};                              // Configured animation speed
 }; 
