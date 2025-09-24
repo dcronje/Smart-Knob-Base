@@ -67,6 +67,17 @@
   /* Future: warnings, messages, status */
 }
 
+.header-content {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.header-spacer {
+  flex: 1;
+}
+
 .main-content {
   flex: 1;
   display: flex;

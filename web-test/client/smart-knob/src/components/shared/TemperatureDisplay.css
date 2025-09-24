@@ -1,0 +1,76 @@
+.temperature-display {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 6px;
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.temperature-info {
+  display: flex;
+  align-items: center;
+}
+
+.temperature-value {
+  color: white;
+  font-size: 14px;
+  font-weight: 500;
+  font-family: 'Courier New', monospace;
+}
+
+.temperature-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.2);
+  transition: all 0.3s ease;
+}
+
+.temperature-icon.flashing {
+  animation: temperatureFlash 1s ease-in-out infinite;
+}
+
+@keyframes temperatureFlash {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.6;
+    transform: scale(1.1);
+  }
+}
+
+.hot-surface-icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+  .temperature-display {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  
+  .temperature-value {
+    font-size: 12px;
+  }
+  
+  .temperature-icon {
+    width: 20px;
+    height: 20px;
+  }
+  
+  .hot-surface-icon {
+    width: 14px;
+    height: 14px;
+  }
+}

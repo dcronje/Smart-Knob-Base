@@ -356,7 +356,7 @@ SimpleHapticsConfig UartCommunicationService::decodeHapticsConfigSimple(const ui
     // Config ID length (1 byte)
     uint8_t config_id_len = data[offset++];
     
-    if (length < 1 + config_id_len + 20) { // 1 + config_id_len + 5*4 bytes for floats/ints
+    if (length < 1 + config_id_len + 24) { // 1 + config_id_len + 6*4 bytes for floats/ints
         ESP_LOGW(TAG, "Haptics config data too short for config_id_len %d: %zu bytes", config_id_len, length);
         return config;
     }
@@ -388,9 +388,13 @@ SimpleHapticsConfig UartCommunicationService::decodeHapticsConfigSimple(const ui
     memcpy(&config.second_end_stop, data + offset, 4);
     offset += 4;
     
-    ESP_LOGI(TAG, "Decoded haptics config: ID='%s', Angle=%.1f, Detents=%d, Strength=%.1f, EndStops=%.1f,%.1f",
+    // Global angle revolutions offset (4 bytes, little-endian)
+    memcpy(&config.global_angle_revolutions_offset, data + offset, 4);
+    offset += 4;
+    
+    ESP_LOGI(TAG, "Decoded haptics config: ID='%s', Angle=%.1f, Detents=%d, Strength=%.1f, EndStops=%.1f,%.1f, RevolutionsOffset=%d",
              config.config_id, config.angle, config.detent_count, config.strength, 
-             config.first_end_stop, config.second_end_stop);
+             config.first_end_stop, config.second_end_stop, config.global_angle_revolutions_offset);
     
     return config;
 }
@@ -585,6 +589,7 @@ SimpleHapticsConfig UartCommunicationService::convertHapticsToSimple(const Hapti
     simpleConfig.strength = haptics.strength.value_or(1.0f);
     simpleConfig.first_end_stop = haptics.firstEndStop.value_or(-1.0f);
     simpleConfig.second_end_stop = haptics.secondEndStop.value_or(-1.0f);
+    simpleConfig.global_angle_revolutions_offset = haptics.globalAngleRevolutionsOffset.value_or(0);
     
     return simpleConfig;
 }

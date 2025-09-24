@@ -51,6 +51,7 @@ typedef struct {
     float strength;
     float first_end_stop;
     float second_end_stop;
+    uint32_t global_angle_revolutions_offset;
 } SimpleHapticsConfig;
 
 typedef struct {

@@ -8,7 +8,6 @@ export const DetentsTestScreen = () => {
   const [globalAngle, setGlobalAngle] = useState(0)
   const [lastDetentReached, setLastDetentReached] = useState<number | null>(null)
   const [activeDetent, setActiveDetent] = useState<number | null>(null)
-  const [anglePastItem, setAnglePastItem] = useState(0)
   const { data: currentConfig } = useGetHapticsConfigQuery({
     variables: { deviceId: "default-device" }
   });
@@ -27,8 +26,6 @@ export const DetentsTestScreen = () => {
         console.log(`🚫 Ignoring event with configId: ${eventConfigId} (expected: ${currentConfig?.currentHapticsConfig?.configId})`)
         return
       }
-
-      console.log(`✅ Processing event with matching configId: ${currentConfig?.currentHapticsConfig?.configId}`)
       
       // Handle enhanced AngleChangeEvent with all haptic data
       const event = eventsData.event as AngleChangeEvent
@@ -40,8 +37,8 @@ export const DetentsTestScreen = () => {
       // Calculate end stop state locally in React
       if (currentConfig?.currentHapticsConfig) {
         const hapticsConfig = currentConfig.currentHapticsConfig
-        const firstEndStop = hapticsConfig.firstEndStop
-        const secondEndStop = hapticsConfig.secondEndStop
+        const firstEndStop = hapticsConfig.firstEndStop || null
+        const secondEndStop = hapticsConfig.secondEndStop || null
         
         // Calculate if we're out of bounds
         let isOutOfBounds = false
@@ -66,17 +63,7 @@ export const DetentsTestScreen = () => {
           if (Math.abs(normalizedDistance) > 5) { // 5 degree threshold
             isOutOfBounds = true
             anglePastItem = Math.abs(normalizedDistance)
-            console.log(`🛑 [React] Single end stop out of bounds: global=${event.globalAngle}°, endStop=${firstEndStop}°, distance=${normalizedDistance.toFixed(1)}°, anglePastItem=${anglePastItem}`)
           }
-        }
-        
-        // Update end stop state
-        if (isOutOfBounds) {
-          console.log(`🛑 [React] Out of bounds: global=${event.globalAngle}°, anglePastItem=${anglePastItem}°`)
-          setAnglePastItem(anglePastItem)
-        } else {
-          console.log(`✅ [React] Within bounds: global=${event.globalAngle}°, setting anglePastItem to 0`)
-          setAnglePastItem(0)
         }
         
         // Calculate detent/snap point reached locally
@@ -107,7 +94,6 @@ export const DetentsTestScreen = () => {
           // If we're within 2 degrees of a detent center, consider it reached
           if (distanceFromCenter < 2 && !isOutOfBounds) {
             if (closestDetent !== lastDetentReached) {
-              console.log(`🎯 [React] Detent reached: ${closestDetent} at ${detentCenter}° (relative=${relativeAngle}°, spacing=${detentSpacing}°)`)
               setLastDetentReached(closestDetent)
               setActiveDetent(closestDetent)
               // Clear active detent after 200ms
@@ -142,29 +128,18 @@ export const DetentsTestScreen = () => {
     return firstEndStop + (detentIndex * angleStep)
   }
 
-  const calculateEndStopAngle = (endStop: number): number => {
-    return endStop
-  }
-
-  const isPastEndStop = (endStop: number, currentAngle: number): boolean => {
-    const tolerance = 5 // degrees
-    return Math.abs(currentAngle - endStop) < tolerance
-  }
-
   const renderDetentNotches = () => {
     const notches = []
     
     for (let i = 0; i < (currentConfig?.currentHapticsConfig?.detentCount || 0); i++) {
       const detentAngle = calculateDetentAngle(i)
       const isActive = activeDetent === i
-      const isLastReached = lastDetentReached === i
       
       notches.push(
         <DetentNotch
           key={`detent-${i}`}
           angle={detentAngle}
           isActive={isActive}
-          isLastReached={isLastReached}
         />
       )
     }
@@ -174,9 +149,8 @@ export const DetentsTestScreen = () => {
 
   const renderEndStopNotches = () => {
     const notches = []
-    const hasSecondEndStop = currentConfig?.currentHapticsConfig?.secondEndStop !== null
-    const firstEndStop = currentConfig?.currentHapticsConfig?.firstEndStop
-    const secondEndStop = currentConfig?.currentHapticsConfig?.secondEndStop
+    const firstEndStop = currentConfig?.currentHapticsConfig?.firstEndStop || null
+    const secondEndStop = currentConfig?.currentHapticsConfig?.secondEndStop || null
     
     // Calculate which end stop is being exceeded and by how much
     let firstEndStopPastItem = 0
@@ -207,11 +181,8 @@ export const DetentsTestScreen = () => {
         <EndStopNotch
           key="endstop-1"
           angle={firstEndStop}
-          currentAngle={angle}
           globalAngle={globalAngle}
-          isFirst={true}
           anglePastItem={firstEndStopPastItem}
-          hasSecondEndStop={hasSecondEndStop}
         />
       )
     }
@@ -221,11 +192,8 @@ export const DetentsTestScreen = () => {
         <EndStopNotch
           key="endstop-2"
           angle={secondEndStop}
-          currentAngle={angle}
           globalAngle={globalAngle}
-          isFirst={false}
           anglePastItem={secondEndStopPastItem}
-          hasSecondEndStop={hasSecondEndStop}
         />
       )
     } else if (firstEndStop !== null) {
@@ -235,11 +203,8 @@ export const DetentsTestScreen = () => {
         <EndStopNotch
           key="endstop-virtual-2"
           angle={virtualSecondEndStop}
-          currentAngle={angle}
           globalAngle={globalAngle}
-          isFirst={false}
           anglePastItem={secondEndStopPastItem}
-          hasSecondEndStop={false}
         />
       )
     }
@@ -271,10 +236,9 @@ export const DetentsTestScreen = () => {
 interface DetentNotchProps {
   angle: number
   isActive: boolean
-  isLastReached: boolean
 }
 
-const DetentNotch: React.FC<DetentNotchProps> = ({ angle, isActive, isLastReached }) => {
+const DetentNotch: React.FC<DetentNotchProps> = ({ angle, isActive }) => {
   const centerX = 100
   const centerY = 100
   const radius = 90
@@ -304,16 +268,12 @@ const DetentNotch: React.FC<DetentNotchProps> = ({ angle, isActive, isLastReache
 
 interface EndStopNotchProps {
   angle: number
-  currentAngle: number
   globalAngle: number
-  isFirst: boolean
   anglePastItem?: number
   hasSecondEndStop?: boolean
 }
 
-const EndStopNotch: React.FC<EndStopNotchProps> = ({ angle, currentAngle, globalAngle, isFirst, anglePastItem = 0, hasSecondEndStop = true }) => {
-  console.log(`🔧 [EndStopNotch] Component called with anglePastItem=${anglePastItem}, isFirst=${isFirst}, angle=${angle}°`)
-  
+const EndStopNotch: React.FC<EndStopNotchProps> = ({ angle, globalAngle, anglePastItem = 0 }) => {
   const centerX = 100
   const centerY = 100
   const radius = 90
@@ -329,15 +289,6 @@ const EndStopNotch: React.FC<EndStopNotchProps> = ({ angle, currentAngle, global
   
   // Check if we should show arc (only when truly out of bounds)
   const shouldShowArc = anglePastItem > 0
-  
-  // Debug logging
-  if (anglePastItem > 0) {
-    console.log(`🔍 [EndStopNotch] Drawing arc: anglePastItem=${anglePastItem}, endStop=${angle}°, current=${currentAngle}°, global=${globalAngle}°`)
-    console.log(`🔍 [EndStopNotch] Arc direction: endStop=${angle}°, current=${currentAngle}°, diff=${currentAngle - angle}°`)
-    if (angle > 360) {
-      console.log(`🔍 [EndStopNotch] Virtual end stop: normalized=${angle - 360}°, current=${currentAngle}°`)
-    }
-  }
   
   if (shouldShowArc) {
     // Use globalAngle for arc calculation since it can go beyond 360

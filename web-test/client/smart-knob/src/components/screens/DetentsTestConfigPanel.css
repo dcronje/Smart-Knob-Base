@@ -23,6 +23,11 @@
   background: rgba(0, 255, 0, 0.1);
 }
 
+.status-pending {
+  color: #888;
+  background: rgba(136, 136, 136, 0.1);
+}
+
 .status-error-container {
   display: flex;
   flex-direction: column;
@@ -83,6 +88,121 @@
   font-family: 'Courier New', monospace;
   font-weight: bold;
   letter-spacing: 1px;
+}
+
+/* Slider Styles */
+.slider-group {
+  margin-bottom: 20px;
+}
+
+.slider-label {
+  display: block;
+  margin-bottom: 8px;
+  color: white;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.slider {
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.2);
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #00ff00;
+  cursor: pointer;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  transition: all 0.2s ease;
+}
+
+.slider::-webkit-slider-thumb:hover {
+  background: #00cc00;
+  transform: scale(1.1);
+}
+
+.slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #00ff00;
+  cursor: pointer;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  transition: all 0.2s ease;
+}
+
+.slider::-moz-range-thumb:hover {
+  background: #00cc00;
+  transform: scale(1.1);
+}
+
+/* Checkbox Styles */
+.checkbox-group {
+  margin-bottom: 20px;
+}
+
+.checkbox-label {
+  display: flex;
+  align-items: center;
+  color: white;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  margin-bottom: 10px;
+}
+
+.checkbox {
+  width: 18px;
+  height: 18px;
+  margin-right: 10px;
+  accent-color: #00ff00;
+  cursor: pointer;
+}
+
+.checkbox:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Send Config Button */
+.send-config-button {
+  width: 100%;
+  padding: 12px;
+  background: #00ff00;
+  color: black;
+  border: none;
+  border-radius: 6px;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
+  margin-top: 20px;
+  transition: all 0.2s ease;
+}
+
+.send-config-button:hover:not(:disabled) {
+  background: #00cc00;
+  transform: translateY(-1px);
+}
+
+.send-config-button:active:not(:disabled) {
+  background: #00aa00;
+  transform: translateY(0);
+}
+
+.send-config-button:disabled {
+  background: #666;
+  color: #999;
+  cursor: not-allowed;
+  transform: none;
 }
 
 /* Form field overrides for constrained space */

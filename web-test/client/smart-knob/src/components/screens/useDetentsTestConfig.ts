@@ -7,6 +7,7 @@ interface DetentsTestConfig {
   startAngle: number
   firstEndStop: number | null
   secondEndStop: number | null
+  globalAngleRevolutionsOffset: number | null
 }
 
 export const useDetentsTestConfig = () => {
@@ -16,54 +17,62 @@ export const useDetentsTestConfig = () => {
     return Array.from({ length: 10 }, () => chars[Math.floor(Math.random() * chars.length)]).join('')
   })
 
-  const [config, setConfig] = useState<DetentsTestConfig>({
+  // Default detents test configuration
+  const defaultConfig: DetentsTestConfig = {
     detentCount: 32,
     strength: 2.0,
     startAngle: 180,
     firstEndStop: null,
     secondEndStop: null,
-  })
+    globalAngleRevolutionsOffset: null,
+  }
 
+  const [config, setConfig] = useState<DetentsTestConfig>(defaultConfig)
+  const [originalConfig, setOriginalConfig] = useState<DetentsTestConfig>(defaultConfig)
   const [lastSendError, setLastSendError] = useState<string | null>(null)
   const [lastSendSuccess, setLastSendSuccess] = useState<boolean>(false)
+  const [initialSendAttempted, setInitialSendAttempted] = useState<boolean>(false)
 
   // GraphQL mutation for sending haptics config
   const [setHapticsConfig, { loading: configLoading }] = useSetHapticsConfigMutation()
 
   // Send initial config when component mounts
   useEffect(() => {
-    sendConfigToDevice(config)
+    if (!initialSendAttempted) {
+      setInitialSendAttempted(true)
+      sendConfigToDevice(defaultConfig)
+    }
   }, []) // Only run once on mount
 
-  // Send config changes to device
-  useEffect(() => {
-    // Debounce config changes to avoid sending too frequently
-    const timeoutId = setTimeout(() => {
-      sendConfigToDevice(config)
-    }, 500) // 500ms debounce
+  // Check if config has changed
+  const hasChanges = JSON.stringify(config) !== JSON.stringify(originalConfig)
 
-    return () => clearTimeout(timeoutId)
-  }, [config])
-
-  const sendConfigToDevice = async (config: DetentsTestConfig) => {
+  const sendConfigToDevice = async (configToSend: DetentsTestConfig) => {
     try {
       setLastSendError(null) // Clear previous error
+      
+      const graphqlConfig = {
+        configId: configId,
+        angle: configToSend.startAngle,
+        detentCount: configToSend.detentCount,
+        snapDetents: true, // Always snap to detents in test mode
+        strength: configToSend.strength,
+        firstEndStop: configToSend.firstEndStop || undefined,
+        secondEndStop: configToSend.secondEndStop || undefined,
+        globalAngleRevolutionsOffset: configToSend.globalAngleRevolutionsOffset || 0,
+      }
+      
+      console.log('🔍 [Frontend] Sending config to device:', configToSend)
+      console.log('🔍 [Frontend] GraphQL config:', graphqlConfig)
+      
       await setHapticsConfig({
         variables: {
-          config: {
-            configId: configId,
-            angle: config.startAngle,
-            detentCount: config.detentCount,
-            snapDetents: true, // Always snap to detents in test mode
-            strength: config.strength,
-            firstEndStop: config.firstEndStop || undefined,
-            secondEndStop: config.secondEndStop || undefined,
-            globalAngleRevolutionsOffset: 0, // Start from 0 for testing
-          }
+          config: graphqlConfig
         }
       })
-      console.log('✅ Detents test config sent to device:', config)
+      console.log('✅ Detents test config sent to device:', configToSend)
       setLastSendSuccess(true)
+      setOriginalConfig(configToSend) // Update original config after successful send
     } catch (error) {
       console.error('❌ Failed to send detents test config:', error)
       setLastSendSuccess(false)
@@ -72,10 +81,85 @@ export const useDetentsTestConfig = () => {
   }
 
   const handleConfigChange = (field: keyof DetentsTestConfig, value: any) => {
-    setConfig(prev => ({
-      ...prev,
-      [field]: value
-    }))
+    setConfig(prev => {
+      let newConfig = { ...prev, [field]: value }
+      
+      // Convert angle values to integers (whole degrees)
+      if (field === 'startAngle' || field === 'firstEndStop' || field === 'secondEndStop') {
+        if (value !== null) {
+          newConfig[field] = Math.round(value)
+        }
+      }
+      
+      // Handle end stop logic
+      if (field === 'firstEndStop') {
+        if (value === null) {
+          // Disable second end stop and revolutions offset if first is disabled
+          newConfig.secondEndStop = null
+          newConfig.globalAngleRevolutionsOffset = null
+        }
+      }
+      
+      if (field === 'secondEndStop') {
+        if (value === null) {
+          // Disable revolutions offset if second end stop is disabled
+          newConfig.globalAngleRevolutionsOffset = null
+        }
+      }
+      
+      // Handle revolutions offset logic
+      if (field === 'globalAngleRevolutionsOffset') {
+        if (value === null) {
+          // Disable revolutions offset
+          newConfig.globalAngleRevolutionsOffset = null
+        } else {
+          // Ensure revolutions offset is an integer between 0 and 5
+          newConfig.globalAngleRevolutionsOffset = Math.max(0, Math.min(5, Math.round(value)))
+        }
+      }
+      
+      // Validate end stop constraints
+      if (field === 'firstEndStop' || field === 'secondEndStop') {
+        const firstEndStop = field === 'firstEndStop' ? Math.round(value) : newConfig.firstEndStop
+        const secondEndStop = field === 'secondEndStop' ? Math.round(value) : newConfig.secondEndStop
+        const revolutionsOffset = newConfig.globalAngleRevolutionsOffset
+        
+        if (firstEndStop !== null && secondEndStop !== null) {
+          if (revolutionsOffset !== null) {
+            // When revolutions offset is enabled, end stops can be the same value
+            // but second can't be less than first
+            if (secondEndStop < firstEndStop) {
+              newConfig.secondEndStop = firstEndStop
+            }
+          } else {
+            // When revolutions offset is disabled, require minimum 30 degrees between end stops
+            if (secondEndStop - firstEndStop < 30) {
+              newConfig.secondEndStop = firstEndStop + 30
+            }
+          }
+        }
+      }
+      
+      // Adjust detent count if end stops are set
+      if (field === 'firstEndStop' || field === 'secondEndStop' || field === 'detentCount') {
+        const firstEndStop = field === 'firstEndStop' ? Math.round(value) : newConfig.firstEndStop
+        const secondEndStop = field === 'secondEndStop' ? Math.round(value) : newConfig.secondEndStop
+        const detentCount = field === 'detentCount' ? value : newConfig.detentCount
+        
+        if (firstEndStop !== null && secondEndStop !== null) {
+          const maxDetents = Math.floor(Math.abs(secondEndStop - firstEndStop))
+          if (detentCount > maxDetents) {
+            newConfig.detentCount = maxDetents
+          }
+        }
+      }
+      
+      return newConfig
+    })
+  }
+
+  const sendConfig = () => {
+    sendConfigToDevice(config)
   }
 
   const retrySendConfig = () => {
@@ -88,7 +172,9 @@ export const useDetentsTestConfig = () => {
     configLoading,
     lastSendError,
     lastSendSuccess,
+    hasChanges,
     handleConfigChange,
+    sendConfig,
     retrySendConfig
   }
 }

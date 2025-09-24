@@ -4,54 +4,19 @@ import { DetentsTestScreen } from './screens/DetentsTestScreen'
 import { DetentsTestConfigPanel } from './screens/DetentsTestConfigPanel'
 import { useDetentsTestConfig } from './screens/useDetentsTestConfig'
 import { ConfigPanel } from './ConfigPanel'
+import { TemperatureDisplay } from './shared/TemperatureDisplay'
 import './MainLayout.css'
 
 type DisplayType = 'default' | 'detents-test'
 
 export const MainLayout = () => {
   const [displayType, setDisplayType] = useState<DisplayType>('default')
-  const [state, setState] = useState<any>({
-    angle: 0,
-    globalAngle: 0,
-    temperature: 0,
-  })
 
   // Always call the hook to avoid conditional hook calls
   const detentsTestConfig = useDetentsTestConfig()
   
   // Subscribe to events for real-time angle updates
   const { data: eventsData } = useEventsSubscription()
-  
-  useEffect(() => {
-    if (eventsData) {
-      switch (eventsData.event.__typename) {
-        case 'AngleChangeEvent':
-          setState({
-            angle: eventsData.event.angle,
-            globalAngle: eventsData.event.globalAngle,
-          })
-          break
-        case 'DetentReachedEvent':
-          setState({
-            angle: eventsData.event.angle,
-            globalAngle: eventsData.event.globalAngle,
-          })
-          break
-        case 'SnapPointReachedEvent':
-          setState({
-            angle: eventsData.event.angle,
-            globalAngle: eventsData.event.globalAngle,
-          })
-          break
-        case 'EndStopReachedEvent':
-          setState({
-            angle: eventsData.event.angle,
-            globalAngle: eventsData.event.globalAngle,
-          })
-          break
-      }
-    }
-  }, [eventsData])
   
   const renderDisplay = () => {
     switch (displayType) {
@@ -102,7 +67,9 @@ export const MainLayout = () => {
             configLoading={detentsTestConfig.configLoading}
             lastSendError={detentsTestConfig.lastSendError}
             lastSendSuccess={detentsTestConfig.lastSendSuccess}
+            hasChanges={detentsTestConfig.hasChanges}
             onConfigChange={detentsTestConfig.handleConfigChange}
+            onSendConfig={detentsTestConfig.sendConfig}
             onRetry={detentsTestConfig.retrySendConfig}
           />
         )}
@@ -112,7 +79,10 @@ export const MainLayout = () => {
       <div className="center-panel">
         {/* Header Space for warnings/messages */}
         <div className="center-header">
-          {/* Future: warnings, messages, status */}
+          <div className="header-content">
+            <div className="header-spacer"></div>
+            <TemperatureDisplay deviceId="default-device" />
+          </div>
         </div>
         
         {/* Main Content - Circle */}

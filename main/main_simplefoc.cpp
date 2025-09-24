@@ -261,7 +261,7 @@ extern "C" void app_main(void) {
                 .strength = std::optional<float>(config.strength),
                 .firstEndStop = (config.first_end_stop >= 0.0f) ? std::optional<float>(config.first_end_stop) : std::nullopt,
                 .secondEndStop = (config.second_end_stop >= 0.0f) ? std::optional<float>(config.second_end_stop) : std::nullopt,
-                .globalAngleRevolutionsOffset = std::nullopt,
+                .globalAngleRevolutionsOffset = (config.global_angle_revolutions_offset > 0) ? std::optional<int>(config.global_angle_revolutions_offset) : std::nullopt,
             };
             ESP_LOGI(TAG, "Calling motor_service->setHaptics...");
             bool result = motor_service->setHaptics(haptics);
@@ -413,7 +413,8 @@ extern "C" void app_main(void) {
                 .detent_count = 8,
                 .strength = 1.0f,
                 .first_end_stop = -1.0f,
-                .second_end_stop = -1.0f
+                .second_end_stop = -1.0f,
+                .global_angle_revolutions_offset = 0
             };
             return fallbackConfig;
         }
