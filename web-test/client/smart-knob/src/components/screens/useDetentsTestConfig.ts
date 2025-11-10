@@ -100,13 +100,6 @@ export const useDetentsTestConfig = () => {
         }
       }
       
-      if (field === 'secondEndStop') {
-        if (value === null) {
-          // Disable revolutions offset if second end stop is disabled
-          newConfig.globalAngleRevolutionsOffset = null
-        }
-      }
-      
       // Handle revolutions offset logic
       if (field === 'globalAngleRevolutionsOffset') {
         if (value === null) {

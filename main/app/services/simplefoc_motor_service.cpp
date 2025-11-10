@@ -1095,6 +1095,9 @@ bool SimpleFOCMotorService::setHaptics(Haptics haptics) {
         }
     } else {
         endStopType_ = NONE;  // No end stops configured
+        // Reset stored end stop angles so we don't report stale data
+        firstEndStopAngle_ = 0.0f;
+        secondEndStopAngle_ = 0.0f;
         ESP_LOGI(TAG, "End stop type: NONE (no end stops)");
     }
     
@@ -1195,15 +1198,17 @@ std::string SimpleFOCMotorService::getCurrentConfigId() const {
 }
 
 Haptics SimpleFOCMotorService::getCurrentHaptics() const {
+    const bool hasEndStops = endStopType_ != NONE;
+
     Haptics currentHaptics = {
         .configId = currentConfigId_,
         .angle = 180.0f,  // Default angle
         .detentCount = detentCount_,
         .snapDetents = snapDetents_,
         .strength = strength_,
-        .firstEndStop = (firstEndStopAngle_ > 0.0f) ? std::optional<float>(firstEndStopAngle_) : std::nullopt,
-        .secondEndStop = (secondEndStopAngle_ > 0.0f) ? std::optional<float>(secondEndStopAngle_) : std::nullopt,
-        .globalAngleRevolutionsOffset = std::nullopt
+        .firstEndStop = hasEndStops ? std::optional<float>(firstEndStopAngle_) : std::nullopt,
+        .secondEndStop = hasEndStops ? std::optional<float>(secondEndStopAngle_) : std::nullopt,
+        .globalAngleRevolutionsOffset = (revolutionsOffset_ > 0) ? std::optional<int>(revolutionsOffset_) : std::nullopt
     };
     return currentHaptics;
 }

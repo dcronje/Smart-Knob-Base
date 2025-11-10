@@ -191,7 +191,7 @@ export const DetentsTestConfigPanel: React.FC<DetentsTestConfigPanelProps> = ({
                 checked={config.globalAngleRevolutionsOffset !== null}
                 onChange={(e) => onConfigChange('globalAngleRevolutionsOffset', e.target.checked ? 0 : null)}
                 className="checkbox"
-                disabled={config.firstEndStop === null || config.secondEndStop === null}
+                disabled={config.firstEndStop === null}
               />
               Enable Multi-Revolution Mode
             </label>
@@ -208,6 +208,7 @@ export const DetentsTestConfigPanel: React.FC<DetentsTestConfigPanelProps> = ({
                   value={config.globalAngleRevolutionsOffset}
                   onChange={(e) => onConfigChange('globalAngleRevolutionsOffset', parseInt(e.target.value))}
                   className="slider"
+                  disabled={config.firstEndStop === null}
                 />
               </div>
             )}

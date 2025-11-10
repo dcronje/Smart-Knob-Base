@@ -44,25 +44,33 @@ export const DetentsTestScreen = () => {
         let isOutOfBounds = false
         let anglePastItem = 0
         
+        const revolutionsOffset = hapticsConfig.globalAngleRevolutionsOffset ?? 0
+        
         if (firstEndStop !== null && secondEndStop !== null) {
           // Two end stops
           if (event.globalAngle < firstEndStop) {
             // Past first end stop (counter-clockwise)
             isOutOfBounds = true
             anglePastItem = firstEndStop - event.globalAngle
-          } else if (event.globalAngle > secondEndStop) {
+          } else {
+            const effectiveSecondEndStop = secondEndStop + (revolutionsOffset * 360)
+            if (event.globalAngle > effectiveSecondEndStop) {
             // Past second end stop (clockwise)
             isOutOfBounds = true
-            anglePastItem = event.globalAngle - secondEndStop
+              anglePastItem = event.globalAngle - effectiveSecondEndStop
+            }
           }
         } else if (firstEndStop !== null) {
-          // Single end stop - check if we're past it in either direction
-          const angularDistance = event.globalAngle - firstEndStop
-          const normalizedDistance = ((angularDistance + 180) % 360) - 180 // Normalize to [-180, 180]
-          
-          if (Math.abs(normalizedDistance) > 5) { // 5 degree threshold
+          // Single end stop - treat as range between first end stop and
+          // the mirrored stop one full revolution (plus offsets) away
+          const upperBound = firstEndStop + 360 * (revolutionsOffset + 1)
+
+          if (event.globalAngle < firstEndStop) {
             isOutOfBounds = true
-            anglePastItem = Math.abs(normalizedDistance)
+            anglePastItem = firstEndStop - event.globalAngle
+          } else if (event.globalAngle > upperBound) {
+            isOutOfBounds = true
+            anglePastItem = event.globalAngle - upperBound
           }
         }
         
@@ -73,22 +81,38 @@ export const DetentsTestScreen = () => {
           let detentStartAngle: number
           let currentAngleForDetents: number
           
-          if (firstEndStop !== null && secondEndStop !== null) {
-            // Detents between end stops
-            detentSpacing = (secondEndStop - firstEndStop) / (detentCount - 1)
-            detentStartAngle = firstEndStop
+          const hasFirstEndStop = firstEndStop !== null
+          const hasSecondEndStop = secondEndStop !== null
+          
+          if (hasFirstEndStop) {
+            const startAngle = firstEndStop!
+            let endAngle: number
+            
+            if (hasSecondEndStop) {
+              endAngle = secondEndStop!
+              while (endAngle <= startAngle) endAngle += 360
+              endAngle += revolutionsOffset * 360
+            } else {
+              endAngle = startAngle + (revolutionsOffset + 1) * 360
+            }
+            
+            const range = Math.max(endAngle - startAngle, 0)
+            detentSpacing = detentCount > 1 ? (range / (detentCount - 1)) : range
+            detentStartAngle = startAngle
             currentAngleForDetents = event.globalAngle
           } else {
-            // Detents around full circle
-            detentSpacing = 360 / detentCount
+            // No end stops: detents evenly around full circle
+            detentSpacing = detentCount > 0 ? (360 / detentCount) : 0
             detentStartAngle = 0
             currentAngleForDetents = event.angle
           }
           
           // Calculate which detent we're closest to
           const relativeAngle = currentAngleForDetents - detentStartAngle
-          const closestDetent = Math.round(relativeAngle / detentSpacing)
-          const detentCenter = detentStartAngle + (closestDetent * detentSpacing)
+          const spacingForCalc = detentSpacing || 360
+          const rawDetentIndex = detentSpacing > 0 ? Math.round(relativeAngle / detentSpacing) : 0
+          const closestDetent = Math.min(Math.max(rawDetentIndex, 0), detentCount - 1)
+          const detentCenter = detentStartAngle + (closestDetent * spacingForCalc)
           const distanceFromCenter = Math.abs(currentAngleForDetents - detentCenter)
           
           // If we're within 2 degrees of a detent center, consider it reached
@@ -108,24 +132,35 @@ export const DetentsTestScreen = () => {
 
   const calculateDetentAngle = (detentIndex: number): number => {
     const config = currentConfig?.currentHapticsConfig
-    if (!config || config.firstEndStop == null || config.secondEndStop == null) {
-      // Fallback to full circle if no end stops
-      return (detentIndex * 360) / (config?.detentCount || 0)
+    const detentCount = config?.detentCount || 0
+    if (!config || detentCount === 0) {
+      return 0
     }
     
     const firstEndStop = config.firstEndStop
     const secondEndStop = config.secondEndStop
-    const detentCount = config.detentCount || 0
+    const revolutionsOffset = config.globalAngleRevolutionsOffset ?? 0
     
-    // Calculate the angle range between end stops
-    let angleRange = secondEndStop - firstEndStop
-    if (angleRange < 0) {
-      angleRange += 360 // Handle wraparound (e.g., 330° to 30°)
+    if (firstEndStop != null) {
+      const startAngle = firstEndStop
+      let endAngle: number
+      
+      if (secondEndStop != null) {
+        endAngle = secondEndStop
+        while (endAngle <= startAngle) endAngle += 360
+        endAngle += revolutionsOffset * 360
+      } else {
+        endAngle = startAngle + (revolutionsOffset + 1) * 360
+      }
+      
+      if (detentCount === 1) return startAngle
+      const range = Math.max(endAngle - startAngle, 0)
+      const angleStep = range / (detentCount - 1)
+      return startAngle + (detentIndex * angleStep)
     }
     
-    // Distribute detents evenly within the range
-    const angleStep = angleRange / (detentCount - 1)
-    return firstEndStop + (detentIndex * angleStep)
+    // No end stops configured: distribute evenly around full circle
+    return (detentIndex * 360) / detentCount
   }
 
   const renderDetentNotches = () => {
@@ -159,6 +194,8 @@ export const DetentsTestScreen = () => {
     // Calculate which end stop is being exceeded and by how much
     let firstEndStopPastItem = 0
     let secondEndStopPastItem = 0
+    let virtualSecondEndStop: number | null = null
+    let virtualSecondPastItem = 0
     
     // Determine which end stop we've exceeded based on current global angle
     if (firstEndStop !== null && secondEndStop !== null) {
@@ -170,11 +207,13 @@ export const DetentsTestScreen = () => {
       }
     } else if (firstEndStop !== null) {
       // Single end stop case - treat like two end stops
-      // First end stop at actual value, second end stop at actual value + 360
-      const virtualSecondEndStop = firstEndStop + 360
+      // First end stop at actual value, mirrored stop one full revolution (+ offsets) away
+      virtualSecondEndStop = firstEndStop + 360 * (revolutionsOffset + 1)
       
       if (globalAngle < firstEndStop) {
         firstEndStopPastItem = firstEndStop - globalAngle
+      } else if (globalAngle > virtualSecondEndStop) {
+        virtualSecondPastItem = globalAngle - virtualSecondEndStop
       }
     }
     
@@ -202,12 +241,11 @@ export const DetentsTestScreen = () => {
       )
     } else if (firstEndStop !== null) {
       // For single end stop, render a second EndStopNotch for the virtual second end stop
-      const virtualSecondEndStop = firstEndStop + 360
-      const virtualSecondPastItem = globalAngle > virtualSecondEndStop ? (globalAngle - virtualSecondEndStop) : 0
+      const fallBackVirtual = virtualSecondEndStop ?? (firstEndStop + 360 * (revolutionsOffset + 1))
       notches.push(
         <EndStopNotch
           key="endstop-virtual-2"
-          angle={virtualSecondEndStop}
+          angle={fallBackVirtual}
           globalAngle={globalAngle}
           anglePastItem={virtualSecondPastItem}
           overshootDirection={virtualSecondPastItem > 0 ? 1 : undefined}
