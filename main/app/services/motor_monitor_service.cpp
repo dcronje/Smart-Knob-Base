@@ -1,9 +1,22 @@
-#include "temperature_monitor_service.h"
+#include "motor_monitor_service.h"
 #include <cmath>
+// Read the motor driver fault pin
+static inline bool read_fault_gpio_level() {
+    int level = gpio_get_level((gpio_num_t)MOTOR_FAULT_GPIO);
+    // TMC6300 DIAG is active-high: HIGH means FAULT active
+    return level == 1;
+}
 
-static const char* TAG = "TemperatureMonitor";
 
-esp_err_t TemperatureMonitorService::initialize() {
+// Temporary alias to complete rename of implementation symbols
+#define TemperatureMonitorService MotorMonitorService
+bool MotorMonitorService::readFaultPin() {
+    return read_fault_gpio_level();
+}
+
+static const char* TAG = "MotorMonitor";
+
+esp_err_t MotorMonitorService::initialize() {
     if (initialized_) {
         ESP_LOGW(TAG, "Temperature monitor already initialized");
         return ESP_OK;
@@ -24,7 +37,7 @@ esp_err_t TemperatureMonitorService::initialize() {
         ESP_LOGW(TAG, "Temperature sensor initialization failed, continuing without sensor");
         // Don't return error - we can still run without temperature sensor
     } else {
-        ESP_LOGI(TAG, "Temperature sensor initialized successfully on GPIO %d", TEMP_SENSOR_GPIO);
+        ESP_LOGI(TAG, "Temperature sensor initialized successfully on GPIO %d", BOARD_PINS.temp_motor);
     }
 
     initialized_ = true;
@@ -32,24 +45,24 @@ esp_err_t TemperatureMonitorService::initialize() {
     return ESP_OK;
 }
 
-esp_err_t TemperatureMonitorService::startService() {
+esp_err_t MotorMonitorService::startService() {
     return start(5, 1);  // Default priority 5, core 1
 }
 
-esp_err_t TemperatureMonitorService::stopService() {
+esp_err_t MotorMonitorService::stopService() {
     stop();
     return ESP_OK;
 }
 
-bool TemperatureMonitorService::isReady() const {
+bool MotorMonitorService::isReady() const {
     return initialized_ && running_;
 }
 
-const char* TemperatureMonitorService::getServiceName() const {
-    return "TemperatureMonitor";
+const char* MotorMonitorService::getServiceName() const {
+    return "MotorMonitor";
 }
 
-esp_err_t TemperatureMonitorService::start(UBaseType_t task_prio, BaseType_t core) {
+esp_err_t MotorMonitorService::start(UBaseType_t task_prio, BaseType_t core) {
     if (!initialized_) {
         ESP_LOGE(TAG, "Temperature monitor not initialized");
         return ESP_ERR_INVALID_STATE;
@@ -82,7 +95,7 @@ esp_err_t TemperatureMonitorService::start(UBaseType_t task_prio, BaseType_t cor
     return ESP_OK;
 }
 
-void TemperatureMonitorService::stop() {
+void MotorMonitorService::stop() {
     if (!running_) return;
 
     ESP_LOGI(TAG, "Stopping temperature monitor service...");
@@ -117,7 +130,7 @@ void TemperatureMonitorService::stop() {
     ESP_LOGI(TAG, "Temperature monitor service stopped");
 }
 
-void TemperatureMonitorService::task() {
+void MotorMonitorService::task() {
     ESP_LOGI(TAG, "Temperature monitor task running on core %d", xPortGetCoreID());
 
     TickType_t lastWakeTime = xTaskGetTickCount();
@@ -153,6 +166,18 @@ void TemperatureMonitorService::task() {
         // Log temperature periodically
         // ESP_LOGI(TAG, "Temperature: %.1f°C, Status: %d", temperature, status);
         
+        // Fault pin polling (edge-triggered logging)
+        static bool lastFaultActive = false;
+        bool faultActive = read_fault_gpio_level();
+        if (faultActive != lastFaultActive) {
+            if (faultActive) {
+                ESP_LOGW(TAG, "Driver fault pin ACTIVE (IO%d)", MOTOR_FAULT_GPIO);
+            } else {
+                ESP_LOGI(TAG, "Driver fault pin cleared (IO%d)", MOTOR_FAULT_GPIO);
+            }
+            lastFaultActive = faultActive;
+        }
+
         // Wait for next check
         vTaskDelayUntil(&lastWakeTime, frequency);
     }
@@ -160,10 +185,10 @@ void TemperatureMonitorService::task() {
     ESP_LOGI(TAG, "Temperature monitor task stopped");
 }
 
-esp_err_t TemperatureMonitorService::initializeTemperatureSensor() {
+esp_err_t MotorMonitorService::initializeTemperatureSensor() {
     // Configure OneWire bus
     onewire_bus_config_t bus_config = {
-        .bus_gpio_num = TEMP_SENSOR_GPIO,
+        .bus_gpio_num = BOARD_PINS.temp_motor,
         .flags = {
             .en_pull_up = true,
         }
@@ -193,7 +218,7 @@ esp_err_t TemperatureMonitorService::initializeTemperatureSensor() {
         return ret;
     }
     
-    ESP_LOGI(TAG, "Searching for DS18B20 devices on GPIO %d...", TEMP_SENSOR_GPIO);
+    ESP_LOGI(TAG, "Searching for DS18B20 devices on GPIO %d...", BOARD_PINS.temp_motor);
     
     do {
         search_result = onewire_device_iter_get_next(iter, &next_onewire_device);
@@ -213,7 +238,7 @@ esp_err_t TemperatureMonitorService::initializeTemperatureSensor() {
     onewire_del_device_iter(iter);
     
     if (!found) {
-        ESP_LOGW(TAG, "No DS18B20 device found on GPIO %d", TEMP_SENSOR_GPIO);
+        ESP_LOGW(TAG, "No DS18B20 device found on GPIO %d", BOARD_PINS.temp_motor);
         return ESP_ERR_NOT_FOUND;
     }
     
@@ -221,7 +246,7 @@ esp_err_t TemperatureMonitorService::initializeTemperatureSensor() {
     return ESP_OK;
 }
 
-float TemperatureMonitorService::readTemperature() {
+float MotorMonitorService::readTemperature() {
     if (!ds18b20_handle_) {
         return 25.0f;  // Return safe default if sensor not initialized
     }
@@ -249,7 +274,7 @@ float TemperatureMonitorService::readTemperature() {
     return temperature;
 }
 
-TemperatureStatus TemperatureMonitorService::determineStatus(float temperature) {
+TemperatureStatus MotorMonitorService::determineStatus(float temperature) {
     TemperatureStatus new_status;
     
     // Check for critical temperature
@@ -282,7 +307,7 @@ TemperatureStatus TemperatureMonitorService::determineStatus(float temperature) 
     return new_status;
 }
 
-void TemperatureMonitorService::sendTemperatureUpdate(float temperature, TemperatureStatus status) {
+void MotorMonitorService::sendTemperatureUpdate(float temperature, TemperatureStatus status) {
     if (!temperature_queue_) {
         return;
     }
@@ -299,17 +324,17 @@ void TemperatureMonitorService::sendTemperatureUpdate(float temperature, Tempera
     }
 }
 
-void TemperatureMonitorService::setConfig(const Config& cfg) {
+void MotorMonitorService::setConfig(const Config& cfg) {
     cfg_ = cfg;
     ESP_LOGI(TAG, "Temperature monitor config updated: warning=%.1f°C, critical=%.1f°C, cooldown=%.1f°C",
              cfg_.warning_threshold, cfg_.critical_threshold, cfg_.cooldown_threshold);
 }
 
-void TemperatureMonitorService::setTemperatureChangeCallback(TemperatureChangeCallback callback) {
+void MotorMonitorService::setTemperatureChangeCallback(TemperatureChangeCallback callback) {
     temperature_change_callback_ = callback;
 }
 
-bool TemperatureMonitorService::setTemperatureConfig(TemperatureConfig config) {
+bool MotorMonitorService::setTemperatureConfig(TemperatureConfig config) {
     ESP_LOGI(TAG, "setTemperatureConfig called with warning=%.1f°C, critical=%.1f°C", 
              config.warningTemp, config.criticalTemp);
     
@@ -356,7 +381,7 @@ bool TemperatureMonitorService::setTemperatureConfig(TemperatureConfig config) {
     return true;
 }
 
-TemperatureConfig TemperatureMonitorService::getCurrentTemperatureConfig() const {
+TemperatureConfig MotorMonitorService::getCurrentTemperatureConfig() const {
     TemperatureConfig currentTempConfig = {
         .warningTemp = configWarningTemp_,
         .criticalTemp = configCriticalTemp_,

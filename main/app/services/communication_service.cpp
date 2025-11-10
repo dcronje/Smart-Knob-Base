@@ -1,17 +1,20 @@
-#include "uart_communication_service.h"
+#include "communication_service.h"
+#include "esp_timer.h"
+#include "simplefoc_motor_service.h" // for Haptics definition used in convertHapticsToSimple
+#include "../../constants.h"
 #include "esp_log.h"
 #include "esp_err.h"
 #include <cstring>
 
-UartCommunicationService::UartCommunicationService() 
+CommunicationService::CommunicationService() 
     : task_handle_(nullptr), running_(false), initialized_(false), message_buffer_pos_(0), in_message_(false) {
 }
 
-UartCommunicationService::~UartCommunicationService() {
+CommunicationService::~CommunicationService() {
     stop();
 }
 
-esp_err_t UartCommunicationService::initialize() {
+esp_err_t CommunicationService::initialize() {
     ESP_LOGI(TAG, "Initializing UART communication service");
     
     // Configure UART parameters with noise filtering
@@ -27,7 +30,7 @@ esp_err_t UartCommunicationService::initialize() {
     
     // Install UART driver with proper TX buffer to prevent message queuing
     // RX buffer: 2048 bytes, TX buffer: 512 bytes (smaller to prevent queuing)
-    esp_err_t ret = uart_driver_install(UART_NUM, UART_BUFFER_SIZE * 2, 512, 0, NULL, 0);
+    esp_err_t ret = uart_driver_install(UART_NUM, UART_BUFFER_SIZE * 2, UART_TX_BUFFER_SIZE, 0, NULL, 0);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to install UART driver: %s", esp_err_to_name(ret));
         return ret;
@@ -41,8 +44,8 @@ esp_err_t UartCommunicationService::initialize() {
         return ret;
     }
     
-    // Set UART pins
-    ret = uart_set_pin(UART_NUM, UART_TX_PIN, UART_RX_PIN, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+    // Set UART pins to board-specific mapping
+    ret = uart_set_pin(UART_NUM, BOARD_PINS.uart_tx, BOARD_PINS.uart_rx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to set UART pins: %s", esp_err_to_name(ret));
         uart_driver_delete(UART_NUM);
@@ -53,28 +56,28 @@ esp_err_t UartCommunicationService::initialize() {
     ESP_LOGI(TAG, "UART communication service initialized successfully");
     ESP_LOGI(TAG, "UART config: baud=%d, data_bits=%d, stop_bits=%d, parity=%d", 
              UART_BAUD_RATE, UART_DATA_8_BITS, UART_STOP_BITS_1, UART_PARITY_DISABLE);
-    ESP_LOGI(TAG, "UART pins: TX=%d, RX=%d", UART_TX_PIN, UART_RX_PIN);
+    ESP_LOGI(TAG, "UART pins: TX=%d, RX=%d", BOARD_PINS.uart_tx, BOARD_PINS.uart_rx);
     return ESP_OK;
 }
 
-esp_err_t UartCommunicationService::startService() {
+esp_err_t CommunicationService::startService() {
     return start(5, 1);  // Default priority 5, core 1
 }
 
-esp_err_t UartCommunicationService::stopService() {
+esp_err_t CommunicationService::stopService() {
     stop();
     return ESP_OK;
 }
 
-bool UartCommunicationService::isReady() const {
+bool CommunicationService::isReady() const {
     return initialized_ && running_;
 }
 
-const char* UartCommunicationService::getServiceName() const {
+const char* CommunicationService::getServiceName() const {
     return "UartCommunication";
 }
 
-esp_err_t UartCommunicationService::start(UBaseType_t task_prio, BaseType_t core) {
+esp_err_t CommunicationService::start(UBaseType_t task_prio, BaseType_t core) {
     if (running_) {
         ESP_LOGW(TAG, "UART communication service already running");
         return ESP_OK;
@@ -103,7 +106,7 @@ esp_err_t UartCommunicationService::start(UBaseType_t task_prio, BaseType_t core
     return ESP_OK;
 }
 
-void UartCommunicationService::stop() {
+void CommunicationService::stop() {
     if (!running_) {
         return;
     }
@@ -119,12 +122,15 @@ void UartCommunicationService::stop() {
     ESP_LOGI(TAG, "UART communication service stopped");
 }
 
-void UartCommunicationService::task_trampoline(void* arg) {
-    reinterpret_cast<UartCommunicationService*>(arg)->task();
+void CommunicationService::task_trampoline(void* arg) {
+    reinterpret_cast<CommunicationService*>(arg)->task();
 }
 
-void UartCommunicationService::task() {
+void CommunicationService::task() {
     ESP_LOGI(TAG, "UART communication task started");
+    last_ready_beacon_ms_ = 0;
+    boot_id_ = (uint32_t)esp_timer_get_time();
+    ready_acknowledged_ = false;
     
     while (running_) {
         // Read data from UART
@@ -160,14 +166,28 @@ void UartCommunicationService::task() {
             processReceivedData(data, length);
         }
         
-        // Small delay to prevent task from consuming too much CPU
-        vTaskDelay(pdMS_TO_TICKS(1));
+        // Periodic READY_BEACON until acknowledged
+        uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
+        if (!ready_acknowledged_ && (now_ms - last_ready_beacon_ms_ >= 1000)) {
+            uint8_t payload[8];
+            // nonce (2 bytes) + bootId (4 bytes) + reserved (2 bytes)
+            uint16_t nonce = (uint16_t)(now_ms & 0xFFFF);
+            memcpy(payload + 0, &nonce, 2);
+            memcpy(payload + 2, &boot_id_, 4);
+            uint16_t reserved = 0;
+            memcpy(payload + 6, &reserved, 2);
+            sendSimpleEventWithPriority(MSG_TYPE_READY_BEACON, payload, sizeof(payload));
+            last_ready_beacon_ms_ = now_ms;
+        }
+
+        // Yield to other tasks (zero delay = yield without fixed wait time for lower latency)
+        vTaskDelay(0);
     }
     
     ESP_LOGI(TAG, "UART communication task ended");
 }
 
-void UartCommunicationService::processReceivedData(const uint8_t* data, size_t length) {
+void CommunicationService::processReceivedData(const uint8_t* data, size_t length) {
     for (size_t i = 0; i < length; i++) {
         uint8_t byte = data[i];
         
@@ -190,30 +210,53 @@ void UartCommunicationService::processReceivedData(const uint8_t* data, size_t l
             
             message_buffer_[message_buffer_pos_++] = byte;
             
-            // Check for end byte
-            if (byte == UART_END_BYTE && message_buffer_pos_ >= 5) {
-                // Complete message received
-                processMessage(message_buffer_, message_buffer_pos_);
+            // We need at least: START(1) + TYPE(1) + LEN(2) = 4 bytes to know the payload length
+            if (message_buffer_pos_ >= 4) {
+                // Extract payload length from bytes 2-3 (little-endian)
+                uint16_t payload_length = message_buffer_[2] | ((uint16_t)message_buffer_[3] << 8);
                 
-                // Reset for next message
-                in_message_ = false;
-                message_buffer_pos_ = 0;
-            } else if (byte == UART_END_BYTE) {
-                ESP_LOGW(TAG, "Found end byte but message too short (%zu bytes)", message_buffer_pos_);
+                // Calculate expected total message length: START + TYPE + LEN(2) + PAYLOAD + CHECKSUM + END
+                size_t expected_length = 1 + 1 + 2 + payload_length + 1 + 1;
+                
+                // Validate expected length is reasonable
+                if (expected_length > UART_MAX_MESSAGE_SIZE) {
+                    ESP_LOGW(TAG, "Invalid payload length %u (expected total %zu > max %d), resetting", 
+                             payload_length, expected_length, UART_MAX_MESSAGE_SIZE);
+                    in_message_ = false;
+                    message_buffer_pos_ = 0;
+                    continue;
+                }
+                
+                // Check if we have received the complete message
+                if (message_buffer_pos_ >= expected_length) {
+                    // Verify end byte is in the correct position
+                    if (message_buffer_[expected_length - 1] == UART_END_BYTE) {
+                        // Complete message received with valid framing
+                        processMessage(message_buffer_, expected_length);
+                    } else {
+                        ESP_LOGW(TAG, "Expected END byte at position %zu, got 0x%02X (frame error)", 
+                                 expected_length - 1, message_buffer_[expected_length - 1]);
+                    }
+                    
+                    // Reset for next message
+                    in_message_ = false;
+                    message_buffer_pos_ = 0;
+                }
             }
         }
     }
 }
 
-void UartCommunicationService::processMessage(const uint8_t* data, size_t length) {
+void CommunicationService::processMessage(const uint8_t* data, size_t length) {
     // Only log occasionally to reduce noise
     static uint32_t process_count = 0;
     if (++process_count % 20 == 0) {
         ESP_LOGI(TAG, "processMessage called with %zu bytes", length);
     }
     
-    if (length < 5) {
-        ESP_LOGW(TAG, "Message too short: %zu bytes", length);
+    // Minimum length: START(1) + TYPE(1) + LEN(2) + CHECKSUM(1) + END(1) = 6 bytes
+    if (length < 6) {
+        ESP_LOGW(TAG, "Message too short: %zu bytes (minimum 6)", length);
         return;
     }
     
@@ -223,7 +266,7 @@ void UartCommunicationService::processMessage(const uint8_t* data, size_t length
         return;
     }
     
-    // Verify checksum
+    // Verify checksum (excludes START, includes TYPE + LEN(2) + PAYLOAD)
     uint8_t calculated_checksum = calculateChecksum(data + 1, length - 3); // Exclude start, checksum, end
     uint8_t received_checksum = data[length - 2];
     
@@ -237,13 +280,18 @@ void UartCommunicationService::processMessage(const uint8_t* data, size_t length
         return;
     }
     
-    // Extract payload using simple protocol
+    // Extract payload using simple protocol with 2-byte length field
     uint8_t msg_type = data[1];
-    size_t payload_length = data[2];
-    const uint8_t* payload = data + 3; // Skip start byte, message type, payload length
+    uint16_t payload_length = data[2] | ((uint16_t)data[3] << 8); // Little-endian
+    const uint8_t* payload = data + 4; // Skip start byte, message type, payload length (2 bytes)
     
     // Process message based on simple protocol message type
     switch (msg_type) {
+        case MSG_TYPE_READY_ACK: {
+            ESP_LOGI(TAG, "Received READY_ACK from controller");
+            ready_acknowledged_ = true;
+            break;
+        }
         case MSG_TYPE_HAPTICS_CONFIG: // Haptics Config
             ESP_LOGI(TAG, "Processing haptics config message");
             if (haptics_config_callback_) {
@@ -343,7 +391,7 @@ void UartCommunicationService::processMessage(const uint8_t* data, size_t length
     }
 }
 
-SimpleHapticsConfig UartCommunicationService::decodeHapticsConfigSimple(const uint8_t* data, size_t length) {
+SimpleHapticsConfig CommunicationService::decodeHapticsConfigSimple(const uint8_t* data, size_t length) {
     SimpleHapticsConfig config = {};
     
     if (length < 1) {
@@ -399,7 +447,7 @@ SimpleHapticsConfig UartCommunicationService::decodeHapticsConfigSimple(const ui
     return config;
 }
 
-uint8_t UartCommunicationService::calculateChecksum(const uint8_t* data, size_t length) {
+uint8_t CommunicationService::calculateChecksum(const uint8_t* data, size_t length) {
     uint8_t checksum = 0;
     for (size_t i = 0; i < length; i++) {
         checksum ^= data[i];
@@ -407,17 +455,9 @@ uint8_t UartCommunicationService::calculateChecksum(const uint8_t* data, size_t 
     return checksum;
 }
 
-esp_err_t UartCommunicationService::sendMessage(const uint8_t* data, size_t length) {
+esp_err_t CommunicationService::sendMessage(const uint8_t* data, size_t length) {
     if (!running_) {
         return ESP_ERR_INVALID_STATE;
-    }
-    
-    // Flow control: check UART TX buffer space before sending
-    size_t tx_buffer_size = 0;
-    esp_err_t buffer_ret = uart_get_buffered_data_len(UART_NUM, &tx_buffer_size);
-    if (buffer_ret == ESP_OK && tx_buffer_size > 400) { // If TX buffer has more than 400 bytes (out of 512)
-        ESP_LOGW(TAG, "UART TX buffer nearly full (%zu/512 bytes), dropping message", tx_buffer_size);
-        return ESP_ERR_NO_MEM; // Drop the message instead of blocking
     }
     
     // Log outgoing data for debugging (only occasionally to reduce noise)
@@ -435,38 +475,54 @@ esp_err_t UartCommunicationService::sendMessage(const uint8_t* data, size_t leng
                  length > 7 ? data[7] : 0);
     }
     
+    // Write to UART - uart_write_bytes will handle TX buffer internally
     int ret = uart_write_bytes(UART_NUM, data, length);
-    if (ret != length) {
-        ESP_LOGE(TAG, "Failed to send UART message");
+    if (ret < 0) {
+        ESP_LOGE(TAG, "Failed to send UART message: error %d", ret);
         return ESP_FAIL;
     }
+    if (ret != (int)length) {
+        ESP_LOGW(TAG, "Partial UART write: sent %d/%zu bytes (TX back-pressure)", ret, length);
+        return ESP_ERR_NO_MEM;
+    }
     
-    // Small delay to prevent overwhelming the receiver
-    vTaskDelay(pdMS_TO_TICKS(1));
+    // Yield to other tasks instead of fixed delay (lower latency)
+    vTaskDelay(0);
     
     return ESP_OK;
 }
 
-esp_err_t UartCommunicationService::sendMessageWithPriority(const uint8_t* data, size_t length, MessagePriority priority) {
+esp_err_t CommunicationService::sendMessageWithPriority(const uint8_t* data, size_t length, MessagePriority priority) {
     if (!running_) {
         return ESP_ERR_INVALID_STATE;
     }
     
-    // Check UART TX buffer space
-    size_t tx_buffer_size = 0;
-    esp_err_t buffer_ret = uart_get_buffered_data_len(UART_NUM, &tx_buffer_size);
-    if (buffer_ret != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to get UART buffer size");
-        return ESP_FAIL;
-    }
-    
-    // Priority-based flow control: drop low-priority messages when buffer is getting full
-    if (shouldDropMessage(priority, tx_buffer_size)) {
-        static uint32_t dropped_count = 0;
-        if (++dropped_count % 50 == 0) {
-            ESP_LOGW(TAG, "Dropped %lu low-priority messages (buffer: %zu/512 bytes)", dropped_count, tx_buffer_size);
+    // For non-critical messages, check if TX is backed up using a quick wait
+    if (priority < MSG_PRIORITY_CRITICAL) {
+        // Try to wait for TX to drain with priority-based timeout
+        TickType_t timeout_ms = 0;
+        switch (priority) {
+            case MSG_PRIORITY_HIGH:
+                timeout_ms = 50; // Wait up to 50ms for high priority
+                break;
+            case MSG_PRIORITY_MEDIUM:
+                timeout_ms = 10; // Wait up to 10ms for medium priority
+                break;
+            case MSG_PRIORITY_LOW:
+            default:
+                timeout_ms = 0; // Don't wait for low priority
+                break;
         }
-        return ESP_ERR_NO_MEM;
+        
+        esp_err_t wait_ret = uart_wait_tx_done(UART_NUM, pdMS_TO_TICKS(timeout_ms));
+        if (wait_ret != ESP_OK && priority <= MSG_PRIORITY_MEDIUM) {
+            // TX is backed up, drop low/medium priority messages
+            static uint32_t dropped_count = 0;
+            if (++dropped_count % 50 == 0) {
+                ESP_LOGW(TAG, "Dropped %lu priority-%d messages (TX backed up)", dropped_count, priority);
+            }
+            return ESP_ERR_NO_MEM;
+        }
     }
     
     // Log outgoing data for debugging (only occasionally to reduce noise)
@@ -484,37 +540,52 @@ esp_err_t UartCommunicationService::sendMessageWithPriority(const uint8_t* data,
                  length > 7 ? data[7] : 0);
     }
     
+    // Write to UART - uart_write_bytes will handle TX buffer internally
     int ret = uart_write_bytes(UART_NUM, data, length);
-    if (ret != length) {
-        ESP_LOGE(TAG, "Failed to send UART message");
+    if (ret < 0) {
+        ESP_LOGE(TAG, "Failed to send UART message: error %d", ret);
         return ESP_FAIL;
     }
+    if (ret != (int)length) {
+        ESP_LOGW(TAG, "Partial UART write: sent %d/%zu bytes (TX back-pressure)", ret, length);
+        return ESP_ERR_NO_MEM;
+    }
     
-    // Small delay to prevent overwhelming the receiver
-    vTaskDelay(pdMS_TO_TICKS(1));
+    // Yield to other tasks instead of fixed delay (lower latency)
+    vTaskDelay(0);
     
     return ESP_OK;
 }
 
-esp_err_t UartCommunicationService::sendSimpleEvent(uint8_t msgType, const void* data, size_t dataSize) {
+esp_err_t CommunicationService::sendSimpleEvent(uint8_t msgType, const void* data, size_t dataSize) {
     if (!running_) {
         return ESP_ERR_INVALID_STATE;
     }
     
-    // Create simple protocol message: [START_BYTE][MSG_TYPE][DATA_LENGTH][DATA...][CHECKSUM][END_BYTE]
+    // Validate payload size
+    if (dataSize > UART_MAX_PAYLOAD_SIZE) {
+        ESP_LOGE(TAG, "Payload size %zu exceeds maximum %d", dataSize, UART_MAX_PAYLOAD_SIZE);
+        return ESP_ERR_INVALID_SIZE;
+    }
+    
+    // Create simple protocol message: [START_BYTE][MSG_TYPE][LEN_L][LEN_H][DATA...][CHECKSUM][END_BYTE]
     uint8_t message_buffer[UART_MAX_MESSAGE_SIZE];
     size_t pos = 0;
     
     message_buffer[pos++] = UART_START_BYTE;
     message_buffer[pos++] = msgType;
-    message_buffer[pos++] = dataSize;
+    
+    // 2-byte length field (little-endian)
+    uint16_t length16 = (uint16_t)dataSize;
+    message_buffer[pos++] = length16 & 0xFF;        // Low byte
+    message_buffer[pos++] = (length16 >> 8) & 0xFF; // High byte
     
     if (dataSize > 0 && data != nullptr) {
         memcpy(message_buffer + pos, data, dataSize);
         pos += dataSize;
     }
     
-    // Calculate and add checksum
+    // Calculate and add checksum (excludes START, includes TYPE + LEN + DATA)
     uint8_t checksum = calculateChecksum(message_buffer + 1, pos - 1);
     message_buffer[pos++] = checksum;
     
@@ -523,28 +594,38 @@ esp_err_t UartCommunicationService::sendSimpleEvent(uint8_t msgType, const void*
     return sendMessage(message_buffer, pos);
 }
 
-esp_err_t UartCommunicationService::sendSimpleEventWithPriority(uint8_t msgType, const void* data, size_t dataSize) {
+esp_err_t CommunicationService::sendSimpleEventWithPriority(uint8_t msgType, const void* data, size_t dataSize) {
     if (!running_) {
         return ESP_ERR_INVALID_STATE;
+    }
+    
+    // Validate payload size
+    if (dataSize > UART_MAX_PAYLOAD_SIZE) {
+        ESP_LOGE(TAG, "Payload size %zu exceeds maximum %d", dataSize, UART_MAX_PAYLOAD_SIZE);
+        return ESP_ERR_INVALID_SIZE;
     }
     
     // Get message priority
     MessagePriority priority = getMessagePriority(msgType);
     
-    // Create simple protocol message: [START_BYTE][MSG_TYPE][DATA_LENGTH][DATA...][CHECKSUM][END_BYTE]
+    // Create simple protocol message: [START_BYTE][MSG_TYPE][LEN_L][LEN_H][DATA...][CHECKSUM][END_BYTE]
     uint8_t message_buffer[UART_MAX_MESSAGE_SIZE];
     size_t pos = 0;
     
     message_buffer[pos++] = UART_START_BYTE;
     message_buffer[pos++] = msgType;
-    message_buffer[pos++] = dataSize;
+    
+    // 2-byte length field (little-endian)
+    uint16_t length16 = (uint16_t)dataSize;
+    message_buffer[pos++] = length16 & 0xFF;        // Low byte
+    message_buffer[pos++] = (length16 >> 8) & 0xFF; // High byte
     
     if (dataSize > 0 && data != nullptr) {
         memcpy(message_buffer + pos, data, dataSize);
         pos += dataSize;
     }
     
-    // Calculate and add checksum
+    // Calculate and add checksum (excludes START, includes TYPE + LEN + DATA)
     uint8_t checksum = calculateChecksum(message_buffer + 1, pos - 1);
     message_buffer[pos++] = checksum;
     
@@ -555,7 +636,7 @@ esp_err_t UartCommunicationService::sendSimpleEventWithPriority(uint8_t msgType,
 
 
 // Set callback functions
-void UartCommunicationService::setHapticsConfigCallback(void (*callback)(const SimpleHapticsConfig&)) {
+void CommunicationService::setHapticsConfigCallback(void (*callback)(const SimpleHapticsConfig&)) {
     haptics_config_callback_ = callback;
 }
 
@@ -563,20 +644,20 @@ void UartCommunicationService::setHapticsConfigCallback(void (*callback)(const S
 
 // (duplicate removed)
 
-void UartCommunicationService::setHapticEventCallback(void (*callback)(const void*)) {
+void CommunicationService::setHapticEventCallback(void (*callback)(const void*)) {
     haptic_event_callback_ = callback;
 }
 
-void UartCommunicationService::setLightEventCallback(void (*callback)(const void*)) {
+void CommunicationService::setLightEventCallback(void (*callback)(const void*)) {
     light_event_callback_ = callback;
 }
 
-void UartCommunicationService::setGetCurrentHapticsCallback(SimpleHapticsConfig (*callback)()) {
+void CommunicationService::setGetCurrentHapticsCallback(SimpleHapticsConfig (*callback)()) {
     get_current_haptics_callback_ = callback;
 }
 
 // Helper function to convert Haptics to SimpleHapticsConfig
-SimpleHapticsConfig UartCommunicationService::convertHapticsToSimple(const Haptics& haptics) {
+SimpleHapticsConfig CommunicationService::convertHapticsToSimple(const Haptics& haptics) {
     SimpleHapticsConfig simpleConfig;
     
     // Copy config ID (truncate if too long)
@@ -594,7 +675,7 @@ SimpleHapticsConfig UartCommunicationService::convertHapticsToSimple(const Hapti
     return simpleConfig;
 }
 
-esp_err_t UartCommunicationService::sendCurrentHapticsConfig() {
+esp_err_t CommunicationService::sendCurrentHapticsConfig() {
     SimpleHapticsConfig currentConfig;
     
     if (get_current_haptics_callback_) {
@@ -608,7 +689,8 @@ esp_err_t UartCommunicationService::sendCurrentHapticsConfig() {
             .detent_count = 8,
             .strength = 1.0f,
             .first_end_stop = -1.0f,  // No end stops
-            .second_end_stop = -1.0f  // No end stops
+            .second_end_stop = -1.0f, // No end stops
+            .global_angle_revolutions_offset = 0
         };
     }
     
@@ -647,7 +729,7 @@ esp_err_t UartCommunicationService::sendCurrentHapticsConfig() {
 }
 
 // Priority-based message handling
-MessagePriority UartCommunicationService::getMessagePriority(uint8_t msgType) {
+MessagePriority CommunicationService::getMessagePriority(uint8_t msgType) {
     switch (msgType) {
         // Critical priority - system events that must never be dropped
         case MSG_TYPE_SYSTEM_STARTUP_EVENT:
@@ -679,7 +761,7 @@ MessagePriority UartCommunicationService::getMessagePriority(uint8_t msgType) {
     }
 }
 
-bool UartCommunicationService::shouldDropMessage(MessagePriority priority, size_t tx_buffer_size) {
+bool CommunicationService::shouldDropMessage(MessagePriority priority, size_t tx_buffer_size) {
     // Define thresholds for each priority level
     switch (priority) {
         case MSG_PRIORITY_CRITICAL:
@@ -702,32 +784,32 @@ bool UartCommunicationService::shouldDropMessage(MessagePriority priority, size_
 }
 
 // Callback setter methods
-void UartCommunicationService::setMotorConfigCallback(void (*callback)(const SimpleMotorConfig&)) {
+void CommunicationService::setMotorConfigCallback(void (*callback)(const SimpleMotorConfig&)) {
     motor_config_callback_ = callback;
 }
 
-void UartCommunicationService::setTemperatureConfigCallback(void (*callback)(const SimpleTemperatureConfig&)) {
+void CommunicationService::setTemperatureConfigCallback(void (*callback)(const SimpleTemperatureConfig&)) {
     temperature_config_callback_ = callback;
 }
 
-void UartCommunicationService::setLightingConfigCallback(void (*callback)(const SimpleLightingConfig&)) {
+void CommunicationService::setLightingConfigCallback(void (*callback)(const SimpleLightingConfig&)) {
     lighting_config_callback_ = callback;
 }
 
-void UartCommunicationService::setGetCurrentMotorCallback(SimpleMotorConfig (*callback)()) {
+void CommunicationService::setGetCurrentMotorCallback(SimpleMotorConfig (*callback)()) {
     get_current_motor_callback_ = callback;
 }
 
-void UartCommunicationService::setGetCurrentTemperatureCallback(SimpleTemperatureConfig (*callback)()) {
+void CommunicationService::setGetCurrentTemperatureCallback(SimpleTemperatureConfig (*callback)()) {
     get_current_temperature_callback_ = callback;
 }
 
-void UartCommunicationService::setGetCurrentLightingCallback(SimpleLightingConfig (*callback)()) {
+void CommunicationService::setGetCurrentLightingCallback(SimpleLightingConfig (*callback)()) {
     get_current_lighting_callback_ = callback;
 }
 
 // Send current config methods
-esp_err_t UartCommunicationService::sendCurrentMotorConfig() {
+esp_err_t CommunicationService::sendCurrentMotorConfig() {
     SimpleMotorConfig currentConfig;
     
     if (get_current_motor_callback_) {
@@ -780,7 +862,7 @@ esp_err_t UartCommunicationService::sendCurrentMotorConfig() {
     return sendSimpleEventWithPriority(MSG_TYPE_MOTOR_CONFIG, configData, offset);
 }
 
-esp_err_t UartCommunicationService::sendCurrentTemperatureConfig() {
+esp_err_t CommunicationService::sendCurrentTemperatureConfig() {
     SimpleTemperatureConfig currentConfig;
     
     if (get_current_temperature_callback_) {
@@ -812,7 +894,7 @@ esp_err_t UartCommunicationService::sendCurrentTemperatureConfig() {
     return sendSimpleEventWithPriority(MSG_TYPE_TEMPERATURE_CONFIG, configData, offset);
 }
 
-esp_err_t UartCommunicationService::sendCurrentLightingConfig() {
+esp_err_t CommunicationService::sendCurrentLightingConfig() {
     SimpleLightingConfig currentConfig;
     
     if (get_current_lighting_callback_) {
@@ -849,7 +931,7 @@ esp_err_t UartCommunicationService::sendCurrentLightingConfig() {
 }
 
 // Decoding functions
-SimpleMotorConfig UartCommunicationService::decodeMotorConfigSimple(const uint8_t* data, size_t length) {
+SimpleMotorConfig CommunicationService::decodeMotorConfigSimple(const uint8_t* data, size_t length) {
     SimpleMotorConfig config = {};
     
     if (length < 1) {
@@ -906,7 +988,7 @@ SimpleMotorConfig UartCommunicationService::decodeMotorConfigSimple(const uint8_
     return config;
 }
 
-SimpleTemperatureConfig UartCommunicationService::decodeTemperatureConfigSimple(const uint8_t* data, size_t length) {
+SimpleTemperatureConfig CommunicationService::decodeTemperatureConfigSimple(const uint8_t* data, size_t length) {
     SimpleTemperatureConfig config = {};
     
     if (length < 1) {
@@ -945,7 +1027,7 @@ SimpleTemperatureConfig UartCommunicationService::decodeTemperatureConfigSimple(
     return config;
 }
 
-SimpleLightingConfig UartCommunicationService::decodeLightingConfigSimple(const uint8_t* data, size_t length) {
+SimpleLightingConfig CommunicationService::decodeLightingConfigSimple(const uint8_t* data, size_t length) {
     SimpleLightingConfig config = {};
     
     if (length < 1) {

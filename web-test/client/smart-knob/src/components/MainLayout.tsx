@@ -5,6 +5,7 @@ import { DetentsTestConfigPanel } from './screens/DetentsTestConfigPanel'
 import { useDetentsTestConfig } from './screens/useDetentsTestConfig'
 import { ConfigPanel } from './ConfigPanel'
 import { TemperatureDisplay } from './shared/TemperatureDisplay'
+import { SystemStatus } from './shared/SystemStatus'
 import './MainLayout.css'
 
 type DisplayType = 'default' | 'detents-test'
@@ -81,7 +82,8 @@ export const MainLayout = () => {
         <div className="center-header">
           <div className="header-content">
             <div className="header-spacer"></div>
-            <TemperatureDisplay deviceId="default-device" />
+            <SystemStatus deviceId="default" />
+            <TemperatureDisplay deviceId="default" />
           </div>
         </div>
         

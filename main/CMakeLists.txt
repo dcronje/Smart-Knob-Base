@@ -1,14 +1,12 @@
 idf_component_register(
     SRCS 
-        "main_simplefoc.cpp"
+        "main.cpp"
         "app/libraries/virtual_canvas/virtual_canvas.cpp"
         "app/libraries/mt6701/mt6701.cpp"
         "app/services/canvas_light_ring_service.cpp"
-        "app/services/angle_sensor_service.cpp"
         "app/services/simplefoc_motor_service.cpp"
-        "app/services/temperature_monitor_service.cpp"
-        "app/services/uart_communication_service.cpp"
-        "app/services/event_dispatcher_service.cpp"
+        "app/services/motor_monitor_service.cpp"
+        "app/services/communication_service.cpp"
         "app/demos/light_ring_demo.cpp"
     INCLUDE_DIRS 
         "."

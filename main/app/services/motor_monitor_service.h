@@ -9,6 +9,7 @@
 #include "constants.h"
 #include "onewire_bus.h"
 #include "ds18b20.h"
+#include "driver/gpio.h"
 #include "temperature_types.h"
 #include "service_interface.h"
 
@@ -24,7 +25,7 @@ struct TemperatureConfig {
     bool autoShutdown;                               // Enable automatic shutdown on critical temp
 };
 
-class TemperatureMonitorService : public ServiceInterface {
+class MotorMonitorService : public ServiceInterface {
 public:
     struct Config {
         int check_interval_ms = TEMP_CHECK_INTERVAL_MS;
@@ -34,12 +35,12 @@ public:
     };
 
     // Construct with config
-    TemperatureMonitorService(const Config& cfg)
+    MotorMonitorService(const Config& cfg)
     : cfg_(cfg) {}
     
     // Construct with default config
-    TemperatureMonitorService()
-    : TemperatureMonitorService(Config{}) {}
+    MotorMonitorService()
+    : MotorMonitorService(Config{}) {}
 
     // ---- Setup / control ----
     // ServiceInterface implementation
@@ -69,7 +70,7 @@ public:
 
 private:
     static void task_trampoline(void* arg) { 
-        reinterpret_cast<TemperatureMonitorService*>(arg)->task(); 
+        reinterpret_cast<MotorMonitorService*>(arg)->task(); 
     }
     void task();
     
@@ -77,6 +78,7 @@ private:
     float readTemperature();
     TemperatureStatus determineStatus(float temperature);
     void sendTemperatureUpdate(float temperature, TemperatureStatus status);
+    bool readFaultPin();
 
 private:
     Config cfg_{};

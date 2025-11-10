@@ -57,9 +57,9 @@ export const useDetentsTestConfig = () => {
         detentCount: configToSend.detentCount,
         snapDetents: true, // Always snap to detents in test mode
         strength: configToSend.strength,
-        firstEndStop: configToSend.firstEndStop || undefined,
-        secondEndStop: configToSend.secondEndStop || undefined,
-        globalAngleRevolutionsOffset: configToSend.globalAngleRevolutionsOffset || 0,
+        firstEndStop: configToSend.firstEndStop ?? undefined,
+        secondEndStop: configToSend.secondEndStop ?? undefined,
+        globalAngleRevolutionsOffset: configToSend.globalAngleRevolutionsOffset ?? 0,
       }
       
       console.log('🔍 [Frontend] Sending config to device:', configToSend)

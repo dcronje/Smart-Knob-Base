@@ -1,28 +1,61 @@
 #pragma once
 
-// LED GPIO pin for the light ring
-#define LED_GPIO_PIN 9
+// Centralized board pin mapping for ESP32-S3-WROOM-1U-N16R
+// Update this structure if the hardware pinout changes.
+struct BoardPins {
+    // UART to display
+    int uart_tx; // IO1
+    int uart_rx; // IO2
 
-// MT6701 Magnetic Encoder GPIO pins
-// Using SPI3_HOST to avoid conflicts with LED strip
-#define MT6701_CS_GPIO 10    // Chip Select
-#define MT6701_CLK_GPIO 11   // Clock  
-#define MT6701_DATA_GPIO 12  // Data (MISO)
+    // LED ring power and data
+    int led_enable; // IO42 (active high load switch)
+    int led_data;   // IO41 (WS2812/LED signal)
 
-// TMC6300 Motor Driver GPIO pins
-// 3-phase BLDC motor control
-#define MOTOR_PHASE_A_LOW_GPIO 5   // Phase A low-side switch
-#define MOTOR_PHASE_A_HIGH_GPIO 7  // Phase A high-side switch
-#define MOTOR_PHASE_B_LOW_GPIO 3   // Phase B low-side switch
-#define MOTOR_PHASE_B_HIGH_GPIO 8  // Phase B high-side switch
-#define MOTOR_PHASE_C_LOW_GPIO 4   // Phase C low-side switch
-#define MOTOR_PHASE_C_HIGH_GPIO 6  // Phase C high-side switch
-#define MOTOR_ENABLE_GPIO 2        // Motor enable/disable
-#define MOTOR_FAULT_GPIO 1         // Fault detection input
+    // MT6701 magnetic encoder (SSI/SPI-like)
+    int mt6701_csn;  // IO38
+    int mt6701_clk;  // IO39
+    int mt6701_do;   // IO40 (MISO)
 
-// DS18B20 Temperature Sensor GPIO pin
-#define TEMP_SENSOR_GPIO 14  // OneWire temperature sensor
+    // TMC6300 3-phase driver pins
+    int uh; // IO48 (Phase U high)
+    int vh; // IO47 (Phase V high)
+    int wh; // IO21 (Phase W high)
+    int ul; // IO14 (Phase U low)
+    int vl; // IO12 (Phase V low)
+    int wl; // IO13 (Phase W low)
+    int en; // IO11 (enable, active high; drive low to clear faults)
+    int diag; // IO10 (fault/diagnostic input)
 
-// Note: Adjust these GPIO pin numbers to match your hardware setup
-// Make sure these pins don't conflict with other peripherals
-// Using SPI3_HOST to avoid conflicts with LED strip (which might use SPI2) 
+    // Sensing
+    int temp_motor;   // IO9 (ADC)
+    int usb_vbus_sense; // IO18 (ADC or digital)
+};
+
+static constexpr BoardPins BOARD_PINS = {
+    // UART
+    .uart_tx = 1,
+    .uart_rx = 2,
+    // LED
+    .led_enable = 42,
+    .led_data = 41,
+    // MT6701
+    .mt6701_csn = 38,
+    .mt6701_clk = 39,
+    .mt6701_do = 40,
+    // TMC6300
+    .uh = 48,
+    .vh = 47,
+    .wh = 21,
+    .ul = 14,
+    .vl = 12,
+    .wl = 13,
+    .en = 11,
+    .diag = 10,
+    // Sensing
+    .temp_motor = 9,
+    .usb_vbus_sense = 18,
+};
+
+// Backward-compatibility aliases (temporary). Prefer using BOARD_PINS.
+#define LED_GPIO_PIN BOARD_PINS.led_enable
+#define MOTOR_FAULT_GPIO BOARD_PINS.diag

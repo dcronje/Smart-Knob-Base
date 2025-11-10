@@ -1,7 +1,8 @@
 #include "simplefoc_motor_service.h"
-#include "event_dispatcher_service.h"
+// No need for concrete comms header; use EventPublisher via header
 #include "esp_timer.h"
 #include <functional>
+#include "../constants.h"
 #include <cmath>
 #include <algorithm>
 
@@ -17,6 +18,39 @@ static const bool  HARDCODED_DIRECTION_CW = false;   // false == CCW
 static const uint32_t HARDCODED_POLE_PAIRS = 7;
 
 static const char* TAG = "SimpleFOCMotor";
+void SimpleFOCMotorService::sendCalibrationEvent(uint8_t state, uint8_t progress, const char* error_msg) {
+    if (!comm_service_) return;
+    uint8_t buf[32];
+    size_t pos = 0;
+    buf[pos++] = state;
+    buf[pos++] = progress;
+    if (error_msg && error_msg[0] != '\0') {
+        uint8_t len = (uint8_t)strnlen(error_msg, 29);
+        buf[pos++] = len;
+        memcpy(&buf[pos], error_msg, len);
+        pos += len;
+    } else {
+        buf[pos++] = 0; // no error message
+    }
+    comm_service_->sendSimpleEvent(MSG_TYPE_MOTOR_CALIBRATION_EVENT, buf, pos);
+}
+
+void SimpleFOCMotorService::sendSensorTestEvent(uint8_t state, bool success, const char* error_msg) {
+    if (!comm_service_) return;
+    uint8_t buf[32];
+    size_t pos = 0;
+    buf[pos++] = state;
+    buf[pos++] = success ? 1 : 0;
+    if (error_msg && error_msg[0] != '\0') {
+        uint8_t len = (uint8_t)strnlen(error_msg, 29);
+        buf[pos++] = len;
+        memcpy(&buf[pos], error_msg, len);
+        pos += len;
+    } else {
+        buf[pos++] = 0; // no error message
+    }
+    comm_service_->sendSimpleEvent(MSG_TYPE_SENSOR_TEST_EVENT, buf, pos);
+}
 
 esp_err_t SimpleFOCMotorService::initialize() {
     if (initialized_) {
@@ -26,25 +60,27 @@ esp_err_t SimpleFOCMotorService::initialize() {
 
     ESP_LOGI(TAG, "Initializing SimpleFOC motor service...");
 
-    // Create sensor (MT6701) - using SPI2_HOST like the working example
-    sensor_ = new MT6701(SPI2_HOST, 
-                         (gpio_num_t)MT6701_CLK_GPIO, 
-                         (gpio_num_t)MT6701_DATA_GPIO, 
-                         (gpio_num_t)-1,  // No MOSI for MT6701
-                         (gpio_num_t)MT6701_CS_GPIO);
+    // Create sensor (MT6701) - using SPI2_HOST with board pin mapping
+    // Constructor signature: (spi_host, sclk_io, miso_io, mosi_io, cs_io)
+    // MT6701 is read-only, so MOSI not used (-1)
+    sensor_ = new MT6701(SPI2_HOST,
+                         (gpio_num_t)BOARD_PINS.mt6701_clk,
+                         (gpio_num_t)BOARD_PINS.mt6701_do,
+                         (gpio_num_t)-1,  // MOSI not used for MT6701
+                         (gpio_num_t)BOARD_PINS.mt6701_csn);
     
     if (!sensor_) {
         ESP_LOGE(TAG, "Failed to create MT6701 sensor");
         return ESP_ERR_NO_MEM;
     }
 
-    // Initialize sensor
+    // Initialize sensor SPI
     sensor_->init();
 
-    // Create driver (6PWM for 6-pin control like Scott's working code)
-    driver_ = new BLDCDriver6PWM(MOTOR_PHASE_A_HIGH_GPIO, MOTOR_PHASE_A_LOW_GPIO,
-                                 MOTOR_PHASE_B_HIGH_GPIO, MOTOR_PHASE_B_LOW_GPIO,
-                                 MOTOR_PHASE_C_HIGH_GPIO, MOTOR_PHASE_C_LOW_GPIO);
+    // Create driver (6PWM) with board-specific phase pin mapping
+    driver_ = new BLDCDriver6PWM(BOARD_PINS.uh, BOARD_PINS.ul,
+                                 BOARD_PINS.vh, BOARD_PINS.vl,
+                                 BOARD_PINS.wh, BOARD_PINS.wl);
     
     if (!driver_) {
         ESP_LOGE(TAG, "Failed to create BLDCDriver6PWM");
@@ -144,17 +180,17 @@ esp_err_t SimpleFOCMotorService::startService() {
         ESP_LOGI(TAG, "Motor may move slightly during calibration - this is normal");
         
         // Send calibration started event
-        EventDispatcherService::sendMotorCalibrationEvent(0, 10); // State 0 = started, 10% progress
+        sendCalibrationEvent(0, 10);
         
         // Let SimpleFOC automatically determine electrical offset and direction
-        EventDispatcherService::sendMotorCalibrationEvent(1, 50); // State 1 = in progress, 50% progress
+        sendCalibrationEvent(1, 50);
         foc_result = motor_->initFOC();  // No parameters = auto-calibration
         
         if (foc_result != 1) {
             ESP_LOGE(TAG, "FOC auto-calibration failed: %d", foc_result);
             ESP_LOGE(TAG, "Trying manual calibration with common values...");
             
-            EventDispatcherService::sendMotorCalibrationEvent(2, 75); // State 2 = fallback, 75% progress
+            sendCalibrationEvent(2, 75);
             
             // Fallback: try common working values
             float electrical_offset = 0.0f;      // Start with 0 offset
@@ -163,13 +199,13 @@ esp_err_t SimpleFOCMotorService::startService() {
             
             if (foc_result != 1) {
                 ESP_LOGE(TAG, "Manual FOC initialization also failed: %d", foc_result);
-                EventDispatcherService::sendMotorCalibrationEvent(3, 100, "FOC initialization failed"); // State 3 = failed
+                sendCalibrationEvent(3, 100, "FOC initialization failed");
                 return ESP_ERR_INVALID_STATE;
             }
         }
         
         // Send calibration completed event
-        EventDispatcherService::sendMotorCalibrationEvent(4, 100); // State 4 = completed, 100% progress
+        sendCalibrationEvent(4, 100);
     }
     
     // Log the successful values
@@ -188,7 +224,7 @@ esp_err_t SimpleFOCMotorService::startService() {
     ESP_LOGI(TAG, "Before kick: target=%.3f, voltage_limit=%.2f", motor_->target, motor_->voltage_limit);
     
     // Send sensor test started event
-    EventDispatcherService::sendSensorTestEvent(0, false); // State 0 = started
+    sendSensorTestEvent(0, false);
     
     float startAngle = this->getSensorAngle(sensor_);
     
@@ -210,11 +246,11 @@ esp_err_t SimpleFOCMotorService::startService() {
 
     if (startAngle == midAngle || midAngle == endAngle) {
         ESP_LOGE(TAG, "Sensor angle test failed: startAngle=%.3f, midAngle=%.3f, endAngle=%.3f", startAngle, midAngle, endAngle);
-        EventDispatcherService::sendSensorTestEvent(2, false, "Sensor angle test failed"); // State 2 = failed
+        sendSensorTestEvent(2, false, "Sensor angle test failed");
         return ESP_ERR_INVALID_STATE;
     } else {
         ESP_LOGI(TAG, "Sensor angle test passed: startAngle=%.3f, midAngle=%.3f, endAngle=%.3f", startAngle, midAngle, endAngle);
-        EventDispatcherService::sendSensorTestEvent(1, true); // State 1 = passed, sensor working
+        sendSensorTestEvent(1, true);
     }
     
     motor_->move(0.0f);  // Stop
@@ -674,6 +710,16 @@ void SimpleFOCMotorService::task() {
     while (running_) {
         // Check temperature status (non-blocking)
         checkTemperatureStatus();
+        
+        // Log temperature periodically (~every 5 seconds)
+        static uint32_t temp_log_counter = 0;
+        if (++temp_log_counter % (cfg_.loop_hz * 5) == 0) {  // Every 5 seconds regardless of loop rate
+            ESP_LOGI(TAG, "Temperature: %.1f°C (status: %s)", 
+                     current_temperature_,
+                     (current_temp_status_ == TEMP_NORMAL ? "NORMAL" :
+                      current_temp_status_ == TEMP_WARNING ? "WARNING" :
+                      current_temp_status_ == TEMP_CRITICAL ? "CRITICAL" : "COOLDOWN"));
+        }
         
         // Process haptic events (non-blocking)
         processHapticEvents();

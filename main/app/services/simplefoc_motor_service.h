@@ -8,6 +8,12 @@
 #include "constants.h"
 #include "temperature_types.h"
 #include "service_interface.h"
+#include "communication_service.h"
+#include <optional>
+// EventPublisher not needed when directly using CommunicationService
+
+// Forward declarations to avoid circular includes
+struct Haptics;
 #include <functional>
 
 // Service that runs the high-rate FOC control loop using ESP SimpleFOC
@@ -134,6 +140,8 @@ public:
     
     // ---- Direct Motor Control ----
     void applyTorque(float torque);  // Apply direct torque for haptic events
+    // ---- Communication attachment ----
+    void attachCommunicationService(CommunicationService* comm) { comm_service_ = comm; }
     
     // ---- Haptic Event Queue ----
     struct HapticEvent {
@@ -222,6 +230,9 @@ private:
     int32_t last_item_index_{-1};
     int32_t current_item_index_{-1};
 
+    // Communication service for emitting events
+    CommunicationService* comm_service_{nullptr};
+
 
     float radToDeg(float rad);
     int getClosestHapticItem(LoopValues values);
@@ -235,5 +246,7 @@ private:
     float getEndStopTorqueValue(LoopValues values);
     bool isOutOfBounds(LoopValues values);
     float getSensorAngle(MT6701* sensor);
+    void sendCalibrationEvent(uint8_t state, uint8_t progress, const char* error_msg = nullptr);
+    void sendSensorTestEvent(uint8_t state, bool success, const char* error_msg = nullptr);
     
 };

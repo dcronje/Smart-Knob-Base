@@ -10,7 +10,7 @@
 #include "driver/uart.h"
 #include "driver/gpio.h"
 #include "service_interface.h"
-#include "simplefoc_motor_service.h"
+#include <optional>
 
 // Simple protocol message types
 #define MSG_TYPE_HAPTICS_CONFIG 0x01
@@ -34,6 +34,16 @@
 #define MSG_TYPE_SENSOR_TEST_EVENT 0x19
 #define MSG_TYPE_TEMPERATURE_CHANGE_EVENT 0x1A
 #define MSG_TYPE_TMC_STATUS_EVENT 0x1B
+
+// System messaging (boot/handshake/service control)
+#define MSG_TYPE_READY_BEACON           0x20
+#define MSG_TYPE_READY_ACK              0x21
+#define MSG_TYPE_SERVICE_STATE_CHANGE   0x22
+#define MSG_TYPE_HEARTBEAT              0x23
+#define MSG_TYPE_START_SERVICE_GROUP    0x24
+#define MSG_TYPE_STOP_SERVICE_GROUP     0x25
+#define MSG_TYPE_GET_SYSTEM_STATE_REQ   0x26
+#define MSG_TYPE_GET_SYSTEM_STATE_RES   0x27
 
 // Message priority levels (higher number = higher priority)
 typedef enum {
@@ -95,12 +105,12 @@ typedef struct {
 #define UART_START_BYTE 0xAA
 #define UART_END_BYTE 0x55
 #define UART_MAX_PAYLOAD_SIZE 512
-#define UART_MAX_MESSAGE_SIZE (UART_MAX_PAYLOAD_SIZE + 6) // +6 for framing
+#define UART_MAX_MESSAGE_SIZE (UART_MAX_PAYLOAD_SIZE + 7) // +7 for framing: START(1) + TYPE(1) + LEN(2) + CHECKSUM(1) + END(1) + margin(1)
 
-class UartCommunicationService : public ServiceInterface {
+class CommunicationService : public ServiceInterface {
 public:
-    UartCommunicationService();
-    ~UartCommunicationService();
+    CommunicationService();
+    ~CommunicationService();
     
     // ServiceInterface implementation
     esp_err_t initialize() override;
@@ -130,6 +140,8 @@ public:
     void setLightingConfigCallback(void (*callback)(const SimpleLightingConfig&));
     void setHapticEventCallback(void (*callback)(const void*)); // TODO: Define SimpleHapticEvent
     void setLightEventCallback(void (*callback)(const void*)); // TODO: Define SimpleLightEvent
+
+    // Deprecated shorthands removed to decouple from services
     
     // Set callback functions to get current configs
     void setGetCurrentHapticsCallback(SimpleHapticsConfig (*callback)());
@@ -138,7 +150,7 @@ public:
     void setGetCurrentLightingCallback(SimpleLightingConfig (*callback)());
     
     // Helper function to convert Haptics to SimpleHapticsConfig
-    SimpleHapticsConfig convertHapticsToSimple(const Haptics& haptics);
+    SimpleHapticsConfig convertHapticsToSimple(const class Haptics& haptics);
 
     // Send current configs for simple protocol responses
     esp_err_t sendCurrentMotorConfig();
@@ -150,15 +162,18 @@ private:
     
     // UART configuration
     static constexpr uart_port_t UART_NUM = UART_NUM_1;
-    static constexpr int UART_TX_PIN = 15;  // UART1 TX (GPIO15)
-    static constexpr int UART_RX_PIN = 16;  // UART1 RX (GPIO16)
-    static constexpr int UART_BAUD_RATE = 115200;
+    // Note: UART pins are defined in BOARD_PINS (uart_tx, uart_rx) and set via uart_set_pin()
+    static constexpr int UART_BAUD_RATE = 460800;  // Increased from 115200 for lower latency
     static constexpr int UART_BUFFER_SIZE = 1024;
+    static constexpr int UART_TX_BUFFER_SIZE = 512;  // Separate TX buffer size for flow control
     
     // Task management
     TaskHandle_t task_handle_;
     bool running_;
     bool initialized_;
+    bool ready_acknowledged_ = false;
+    uint32_t last_ready_beacon_ms_ = 0;
+    uint32_t boot_id_ = 0;
     
     // Message parsing
     uint8_t rx_buffer_[UART_BUFFER_SIZE];
@@ -196,6 +211,7 @@ private:
     esp_err_t sendMessageWithPriority(const uint8_t* data, size_t length, MessagePriority priority);
     
     // Simple protocol decoding
+    // No direct references to services; decoupled via callback functions
     SimpleHapticsConfig decodeHapticsConfigSimple(const uint8_t* data, size_t length);
     SimpleMotorConfig decodeMotorConfigSimple(const uint8_t* data, size_t length);
     SimpleTemperatureConfig decodeTemperatureConfigSimple(const uint8_t* data, size_t length);

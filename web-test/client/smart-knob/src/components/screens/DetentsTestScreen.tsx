@@ -37,8 +37,8 @@ export const DetentsTestScreen = () => {
       // Calculate end stop state locally in React
       if (currentConfig?.currentHapticsConfig) {
         const hapticsConfig = currentConfig.currentHapticsConfig
-        const firstEndStop = hapticsConfig.firstEndStop || null
-        const secondEndStop = hapticsConfig.secondEndStop || null
+        const firstEndStop = hapticsConfig.firstEndStop ?? null
+        const secondEndStop = hapticsConfig.secondEndStop ?? null
         
         // Calculate if we're out of bounds
         let isOutOfBounds = false
@@ -108,7 +108,7 @@ export const DetentsTestScreen = () => {
 
   const calculateDetentAngle = (detentIndex: number): number => {
     const config = currentConfig?.currentHapticsConfig
-    if (!config || !config.firstEndStop || !config.secondEndStop) {
+    if (!config || config.firstEndStop == null || config.secondEndStop == null) {
       // Fallback to full circle if no end stops
       return (detentIndex * 360) / (config?.detentCount || 0)
     }
@@ -149,8 +149,12 @@ export const DetentsTestScreen = () => {
 
   const renderEndStopNotches = () => {
     const notches = []
-    const firstEndStop = currentConfig?.currentHapticsConfig?.firstEndStop || null
-    const secondEndStop = currentConfig?.currentHapticsConfig?.secondEndStop || null
+    const firstEndStop = currentConfig?.currentHapticsConfig?.firstEndStop ?? null
+    const secondEndStop = currentConfig?.currentHapticsConfig?.secondEndStop ?? null
+    const revolutionsOffset = currentConfig?.currentHapticsConfig?.globalAngleRevolutionsOffset ?? 0
+    const effectiveSecondEndStop = secondEndStop !== null
+      ? secondEndStop + (revolutionsOffset * 360)
+      : null
     
     // Calculate which end stop is being exceeded and by how much
     let firstEndStopPastItem = 0
@@ -161,8 +165,8 @@ export const DetentsTestScreen = () => {
       // Two end stops case
       if (globalAngle < firstEndStop) {
         firstEndStopPastItem = firstEndStop - globalAngle
-      } else if (globalAngle > secondEndStop) {
-        secondEndStopPastItem = globalAngle - secondEndStop
+      } else if (effectiveSecondEndStop !== null && globalAngle > effectiveSecondEndStop) {
+        secondEndStopPastItem = globalAngle - effectiveSecondEndStop
       }
     } else if (firstEndStop !== null) {
       // Single end stop case - treat like two end stops
@@ -171,8 +175,6 @@ export const DetentsTestScreen = () => {
       
       if (globalAngle < firstEndStop) {
         firstEndStopPastItem = firstEndStop - globalAngle
-      } else if (globalAngle > virtualSecondEndStop) {
-        secondEndStopPastItem = globalAngle - virtualSecondEndStop
       }
     }
     
@@ -183,6 +185,7 @@ export const DetentsTestScreen = () => {
           angle={firstEndStop}
           globalAngle={globalAngle}
           anglePastItem={firstEndStopPastItem}
+          overshootDirection={firstEndStopPastItem > 0 ? -1 : undefined}
         />
       )
     }
@@ -194,17 +197,20 @@ export const DetentsTestScreen = () => {
           angle={secondEndStop}
           globalAngle={globalAngle}
           anglePastItem={secondEndStopPastItem}
+          overshootDirection={secondEndStopPastItem > 0 ? 1 : undefined}
         />
       )
     } else if (firstEndStop !== null) {
       // For single end stop, render a second EndStopNotch for the virtual second end stop
       const virtualSecondEndStop = firstEndStop + 360
+      const virtualSecondPastItem = globalAngle > virtualSecondEndStop ? (globalAngle - virtualSecondEndStop) : 0
       notches.push(
         <EndStopNotch
           key="endstop-virtual-2"
           angle={virtualSecondEndStop}
           globalAngle={globalAngle}
-          anglePastItem={secondEndStopPastItem}
+          anglePastItem={virtualSecondPastItem}
+          overshootDirection={virtualSecondPastItem > 0 ? 1 : undefined}
         />
       )
     }
@@ -271,9 +277,15 @@ interface EndStopNotchProps {
   globalAngle: number
   anglePastItem?: number
   hasSecondEndStop?: boolean
+  overshootDirection?: -1 | 1
 }
 
-const EndStopNotch: React.FC<EndStopNotchProps> = ({ angle, globalAngle, anglePastItem = 0 }) => {
+const EndStopNotch: React.FC<EndStopNotchProps> = ({ 
+  angle, 
+  globalAngle, 
+  anglePastItem = 0,
+  overshootDirection
+}) => {
   const centerX = 100
   const centerY = 100
   const radius = 90
@@ -291,19 +303,24 @@ const EndStopNotch: React.FC<EndStopNotchProps> = ({ angle, globalAngle, anglePa
   const shouldShowArc = anglePastItem > 0
   
   if (shouldShowArc) {
-    // Use globalAngle for arc calculation since it can go beyond 360
-    const globalAngleRad = ((-globalAngle + 180) * Math.PI) / 180
-    
-    // Calculate arc end point using global angle
-    const arcEndX = centerX - radius * Math.sin(globalAngleRad)
-    const arcEndY = centerY - radius * Math.cos(globalAngleRad)
-    
-    // Draw simple thick arc from THIS end stop to current global angle
-    const largeArcFlag = Math.abs(globalAngle - angle) > 180 ? 1 : 0
-    const sweepFlag = globalAngle > angle ? 1 : 0
-    
+    const normalizedGlobalAngle = ((globalAngle % 360) + 360) % 360
+    const normalizedStartAngle = ((angle % 360) + 360) % 360
+    const direction = overshootDirection ?? (
+      ((normalizedGlobalAngle - normalizedStartAngle + 360) % 360) <= 180 ? 1 : -1
+    )
+    const clampedOvershoot = Math.min(anglePastItem, 360)
+    const targetAngle = angle + (direction * clampedOvershoot)
+    const normalizedTargetAngle = ((targetAngle % 360) + 360) % 360
+    const targetAngleRad = ((-normalizedTargetAngle + 180) * Math.PI) / 180
+
+    const arcEndX = centerX - radius * Math.sin(targetAngleRad)
+    const arcEndY = centerY - radius * Math.cos(targetAngleRad)
+
+    const largeArcFlag = clampedOvershoot > 180 ? 1 : 0
+    const sweepFlag = direction > 0 ? 1 : 0
+
     const arcPath = `M ${outerX} ${outerY} A ${radius} ${radius} 0 ${largeArcFlag} ${sweepFlag} ${arcEndX} ${arcEndY}`
-    
+
     return (
       <path
         d={arcPath}

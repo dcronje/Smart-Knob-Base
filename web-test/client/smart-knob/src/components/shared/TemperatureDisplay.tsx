@@ -6,7 +6,7 @@ interface TemperatureDisplayProps {
   deviceId?: string
 }
 
-export const TemperatureDisplay: React.FC<TemperatureDisplayProps> = ({ deviceId = "default-device" }) => {
+export const TemperatureDisplay: React.FC<TemperatureDisplayProps> = ({ deviceId = "default" }) => {
   const [currentTemperature, setCurrentTemperature] = useState<number>(0)
   const [temperatureWarning, setTemperatureWarning] = useState<boolean>(false)
   const [temperatureCritical, setTemperatureCritical] = useState<boolean>(false)
@@ -47,8 +47,11 @@ export const TemperatureDisplay: React.FC<TemperatureDisplayProps> = ({ deviceId
     if (eventsData?.event && eventsData.event.__typename === 'TemperatureChangeEvent') {
       const event = eventsData.event as TemperatureChangeEvent
       
+      console.log(`🌡️ [FRONTEND] Temperature event received: deviceId=${event.deviceId}, component deviceId=${deviceId}, temp=${event.temperature}°C`)
+      
       if (event.deviceId === deviceId) {
         const newTemp = event.temperature
+        console.log(`🌡️ [FRONTEND] Updating temperature display: ${newTemp}°C`)
         setCurrentTemperature(newTemp)
         
         if (temperatureConfig?.currentTemperatureConfig) {
@@ -63,6 +66,8 @@ export const TemperatureDisplay: React.FC<TemperatureDisplayProps> = ({ deviceId
         eventSupressionTimerRef.current = setTimeout(() => {
           lastUpdatedFromEventRef.current = false
         }, 1500)
+      } else {
+        console.log(`🌡️ [FRONTEND] Temperature event ignored: deviceId mismatch (event: ${event.deviceId}, component: ${deviceId})`)
       }
     }
   }, [eventsData, deviceId, temperatureConfig])
