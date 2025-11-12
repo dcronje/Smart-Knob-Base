@@ -985,8 +985,8 @@ bool SimpleFOCMotorService::setHaptics(Haptics haptics) {
     float detentSpacing = 0.0f;
     if (haptics.detentCount.has_value()) {
         int count = haptics.detentCount.value();
-        if (count <= 0 || count > 360) {
-            ESP_LOGE(TAG, "Invalid detent count: %d (must be 1-360)", count);
+        if (count < 0 || count > 360) {
+            ESP_LOGE(TAG, "Invalid detent count: %d (must be 0-360)", count);
             return false;
         }
         
@@ -1104,18 +1104,25 @@ bool SimpleFOCMotorService::setHaptics(Haptics haptics) {
     // Set detent configuration
     if (hasDetentCount) {
         detentCount_ = detentCount;
-        detentSpacingDeg_ = detentSpacing;
-        
-        // Calculate detent start offset angle for efficient loop processing
-        // Always set this value - it will be 0.0f when no end stops are configured
-        if (hasEndStops) {
-            // With end stops: detents start at first end stop
-            detentStartOffsetAngle_ = firstEndStopAngle;
-            ESP_LOGI(TAG, "Detent start offset: %.1f° (first end stop)", detentStartOffsetAngle_);
+        if (detentCount > 0) {
+            detentSpacingDeg_ = detentSpacing;
+            
+            // Calculate detent start offset angle for efficient loop processing
+            // Always set this value - it will be 0.0f when no end stops are configured
+            if (hasEndStops) {
+                // With end stops: detents start at first end stop
+                detentStartOffsetAngle_ = firstEndStopAngle;
+                ESP_LOGI(TAG, "Detent start offset: %.1f° (first end stop)", detentStartOffsetAngle_);
+            } else {
+                // No end stops or single end stop: detents start at 0°
+                detentStartOffsetAngle_ = 0.0f;
+                ESP_LOGI(TAG, "Detent start offset: 0.0° (full circle)");
+            }
         } else {
-            // No end stops or single end stop: detents start at 0°
+            // 0 detents: disable detents
+            detentSpacingDeg_ = 0.0f;
             detentStartOffsetAngle_ = 0.0f;
-            ESP_LOGI(TAG, "Detent start offset: 0.0° (full circle)");
+            ESP_LOGI(TAG, "Detents disabled (count = 0)");
         }
     }
     
@@ -1129,12 +1136,17 @@ bool SimpleFOCMotorService::setHaptics(Haptics haptics) {
 }
 
 void SimpleFOCMotorService::setDetentCount(int detentCount) {
-    if (detentCount > 0 && detentCount <= 360) {
+    if (detentCount >= 0 && detentCount <= 360) {
         detentCount_ = detentCount;
-        detentSpacingDeg_ = 360.0f / detentCount;
-        ESP_LOGI(TAG, "Detent count changed to %d", detentCount);
+        if (detentCount > 0) {
+            detentSpacingDeg_ = 360.0f / detentCount;
+            ESP_LOGI(TAG, "Detent count changed to %d", detentCount);
+        } else {
+            detentSpacingDeg_ = 0.0f;
+            ESP_LOGI(TAG, "Detents disabled (count = 0)");
+        }
     } else {
-        ESP_LOGW(TAG, "Invalid detent count: %d (must be 1-360)", detentCount);
+        ESP_LOGW(TAG, "Invalid detent count: %d (must be 0-360)", detentCount);
     }
 }
 

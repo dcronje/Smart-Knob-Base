@@ -60,14 +60,22 @@ export const useSnapTestConfig = () => {
       console.log('⚡ [SnapTest] Sending config to device:', configToSend)
       console.log('⚡ [SnapTest] GraphQL config:', graphqlConfig)
 
-      await setHapticsConfig({
+      const result = await setHapticsConfig({
         variables: {
           config: graphqlConfig
         }
       })
 
-      setLastSendSuccess(true)
-      setOriginalConfig(configToSend)
+      if (result.data?.sendHapticsConfig?.success) {
+        console.log('✅ Device response:', result.data.sendHapticsConfig.message)
+        setLastSendSuccess(true)
+        setOriginalConfig(configToSend)
+      } else {
+        const errorMsg = result.data?.sendHapticsConfig?.message || 'Config was not applied successfully'
+        console.error('❌ Config not applied:', errorMsg)
+        setLastSendSuccess(false)
+        setLastSendError(errorMsg)
+      }
     } catch (error) {
       console.error('❌ Failed to send snap test config:', error)
       setLastSendSuccess(false)

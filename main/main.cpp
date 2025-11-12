@@ -342,6 +342,19 @@ extern "C" void app_main(void) {
             bool result = motor_service->setHaptics(haptics);
             ESP_LOGI(TAG, "setHaptics returned: %s", result ? "SUCCESS" : "FAILED");
 
+            // Send explicit success/failure response
+            if (uart_service) {
+                if (result) {
+                    ESP_LOGI(TAG, "Sending haptics config success response...");
+                    uart_service->sendHapticsConfigSuccess(config.config_id);
+                    // Also send current config so frontend has the full config
+                    uart_service->sendCurrentHapticsConfig();
+                } else {
+                    ESP_LOGE(TAG, "Sending haptics config failed response...");
+                    uart_service->sendHapticsConfigFailed(config.config_id, "Failed to apply haptics configuration");
+                }
+            }
+
             // Emit configured event with applied configId so host can correlate
             if (uart_service) {
                 const char* id = config.config_id;

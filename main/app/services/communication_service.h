@@ -23,6 +23,8 @@
 #define MSG_TYPE_REQUEST_MOTOR_CONFIG 0x08
 #define MSG_TYPE_REQUEST_STATE 0x09
 #define MSG_TYPE_HAPTICS_CONFIGURED_EVENT 0x10
+#define MSG_TYPE_HAPTICS_CONFIG_SUCCESS 0x1C
+#define MSG_TYPE_HAPTICS_CONFIG_FAILED 0x1D
 #define MSG_TYPE_LIGHTING_CONFIGURED_EVENT 0x11
 #define MSG_TYPE_TEMPERATURE_CONFIGURED_EVENT 0x12
 #define MSG_TYPE_ANGLE_CHANGE_EVENT 0x13
@@ -132,6 +134,10 @@ public:
     
     // Send current haptics config back to requester
     esp_err_t sendCurrentHapticsConfig();
+    
+    // Send haptics config success/failure response
+    esp_err_t sendHapticsConfigSuccess(const char* configId);
+    esp_err_t sendHapticsConfigFailed(const char* configId, const char* errorMessage);
     
     // Set callback functions for incoming messages
     void setHapticsConfigCallback(void (*callback)(const SimpleHapticsConfig&));

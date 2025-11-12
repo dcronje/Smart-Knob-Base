@@ -728,6 +728,52 @@ esp_err_t CommunicationService::sendCurrentHapticsConfig() {
     return sendSimpleEventWithPriority(MSG_TYPE_HAPTICS_CONFIG, configData, offset);
 }
 
+esp_err_t CommunicationService::sendHapticsConfigSuccess(const char* configId) {
+    if (!configId) {
+        ESP_LOGE(TAG, "sendHapticsConfigSuccess: configId is null");
+        return ESP_ERR_INVALID_ARG;
+    }
+    
+    uint8_t configIdLen = static_cast<uint8_t>(strnlen(configId, 32));
+    uint8_t payload[33];
+    payload[0] = configIdLen;
+    if (configIdLen > 0) {
+        memcpy(&payload[1], configId, configIdLen);
+    }
+    
+    ESP_LOGI(TAG, "Sending haptics config success for configId: %s", configId);
+    return sendSimpleEventWithPriority(MSG_TYPE_HAPTICS_CONFIG_SUCCESS, payload, 1 + configIdLen);
+}
+
+esp_err_t CommunicationService::sendHapticsConfigFailed(const char* configId, const char* errorMessage) {
+    if (!configId) {
+        ESP_LOGE(TAG, "sendHapticsConfigFailed: configId is null");
+        return ESP_ERR_INVALID_ARG;
+    }
+    
+    uint8_t configIdLen = static_cast<uint8_t>(strnlen(configId, 32));
+    uint8_t errorMsgLen = errorMessage ? static_cast<uint8_t>(strnlen(errorMessage, 128)) : 0;
+    
+    // Payload: [configIdLen][configId][errorMsgLen][errorMessage]
+    uint8_t payload[165]; // 1 + 32 + 1 + 128 + some margin
+    size_t offset = 0;
+    
+    payload[offset++] = configIdLen;
+    if (configIdLen > 0) {
+        memcpy(&payload[offset], configId, configIdLen);
+        offset += configIdLen;
+    }
+    
+    payload[offset++] = errorMsgLen;
+    if (errorMsgLen > 0) {
+        memcpy(&payload[offset], errorMessage, errorMsgLen);
+        offset += errorMsgLen;
+    }
+    
+    ESP_LOGE(TAG, "Sending haptics config failed for configId: %s, error: %s", configId, errorMessage ? errorMessage : "unknown");
+    return sendSimpleEventWithPriority(MSG_TYPE_HAPTICS_CONFIG_FAILED, payload, offset);
+}
+
 // Priority-based message handling
 MessagePriority CommunicationService::getMessagePriority(uint8_t msgType) {
     switch (msgType) {
@@ -742,6 +788,8 @@ MessagePriority CommunicationService::getMessagePriority(uint8_t msgType) {
         case MSG_TYPE_TEMPERATURE_CONFIG:
         case MSG_TYPE_MOTOR_CONFIG:
         case MSG_TYPE_HAPTICS_CONFIGURED_EVENT:
+        case MSG_TYPE_HAPTICS_CONFIG_SUCCESS:
+        case MSG_TYPE_HAPTICS_CONFIG_FAILED:
         case MSG_TYPE_LIGHTING_CONFIGURED_EVENT:
         case MSG_TYPE_TEMPERATURE_CONFIGURED_EVENT:
             return MSG_PRIORITY_HIGH;

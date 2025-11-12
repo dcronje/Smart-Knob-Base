@@ -51,7 +51,7 @@ export const HapticsConfigTab = () => {
     }
     
     try {
-      await setHapticsConfig({
+      const result = await setHapticsConfig({
         variables: {
           config: {
             configId: formData.configId,
@@ -66,13 +66,17 @@ export const HapticsConfigTab = () => {
         }
       })
       
-      // Refetch the current config to get the updated configId from the device
-      await refetchConfig()
-      
-      alert('Haptics configuration updated successfully!')
+      if (result.data?.sendHapticsConfig?.success) {
+        // Refetch the current config to get the updated configId from the device
+        await refetchConfig()
+        alert(`Haptics configuration updated successfully! ${result.data.sendHapticsConfig.message || ''}`)
+      } else {
+        const errorMsg = result.data?.sendHapticsConfig?.message || 'Config was not applied successfully'
+        alert(`Failed to update haptics configuration: ${errorMsg}`)
+      }
     } catch (error) {
       console.error('Failed to update haptics config:', error)
-      alert('Failed to update haptics configuration')
+      alert(`Failed to update haptics configuration: ${error instanceof Error ? error.message : 'Unknown error'}`)
     }
   }
 

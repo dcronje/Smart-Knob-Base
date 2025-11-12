@@ -323,6 +323,19 @@ export type HapticsConfigInput = {
   strength?: InputMaybe<Scalars['Float']['input']>;
 };
 
+/** Response for haptics configuration operations */
+export type HapticsConfigResponse = {
+  __typename?: 'HapticsConfigResponse';
+  /** Applied configuration (null if failed) */
+  config?: Maybe<HapticsConfig>;
+  /** Configuration ID from device */
+  configId: Scalars['String']['output'];
+  /** Response message */
+  message?: Maybe<Scalars['String']['output']>;
+  /** Operation success status */
+  success: Scalars['Boolean']['output'];
+};
+
 /** Haptics configuration applied event from SmartKnob */
 export type HapticsConfiguredEvent = Event & {
   __typename?: 'HapticsConfiguredEvent';
@@ -348,6 +361,15 @@ export type HapticsConfiguredEvent = Event & {
   timestamp: Scalars['DateTime']['output'];
   /** Event type for filtering */
   type: EventType;
+};
+
+export type HeartbeatEvent = {
+  __typename?: 'HeartbeatEvent';
+  bootId: Scalars['Int']['output'];
+  deviceId: Scalars['String']['output'];
+  id: Scalars['ID']['output'];
+  timestamp: Scalars['DateTime']['output'];
+  uptimeMs: Scalars['Int']['output'];
 };
 
 /** Input for light events */
@@ -516,7 +538,7 @@ export type Mutation = {
   /** Send haptic event to SmartKnob device */
   sendHapticEvent: SmartKnobResponse;
   /** Send haptics configuration to SmartKnob device */
-  sendHapticsConfig: HapticsConfig;
+  sendHapticsConfig: HapticsConfigResponse;
   /** Send light event to SmartKnob device */
   sendLightEvent: SmartKnobResponse;
   /** Send lighting configuration to SmartKnob device */
@@ -696,6 +718,22 @@ export type QuerySmartKnobStatusArgs = {
   deviceId?: InputMaybe<Scalars['String']['input']>;
 };
 
+export type ReadyAckEvent = {
+  __typename?: 'ReadyAckEvent';
+  deviceId: Scalars['String']['output'];
+  id: Scalars['ID']['output'];
+  timestamp: Scalars['DateTime']['output'];
+};
+
+export type ReadyBeaconEvent = {
+  __typename?: 'ReadyBeaconEvent';
+  bootId: Scalars['Int']['output'];
+  deviceId: Scalars['String']['output'];
+  id: Scalars['ID']['output'];
+  nonce: Scalars['Int']['output'];
+  timestamp: Scalars['DateTime']['output'];
+};
+
 /** Sensor test completed event from SmartKnob */
 export type SensorTestCompletedEvent = Event & {
   __typename?: 'SensorTestCompletedEvent';
@@ -750,6 +788,32 @@ export type SensorTestStartedEvent = Event & {
   /** Event type for filtering */
   type: EventType;
 };
+
+export enum ServiceGroup {
+  Communication = 'COMMUNICATION',
+  Haptics = 'HAPTICS',
+  Lighting = 'LIGHTING',
+  Monitor = 'MONITOR'
+}
+
+export type ServiceStateChangeEvent = {
+  __typename?: 'ServiceStateChangeEvent';
+  deviceId: Scalars['String']['output'];
+  faultCode?: Maybe<Scalars['Int']['output']>;
+  group: ServiceGroup;
+  id: Scalars['ID']['output'];
+  status: ServiceStatus;
+  timestamp: Scalars['DateTime']['output'];
+};
+
+export enum ServiceStatus {
+  Fault = 'FAULT',
+  Running = 'RUNNING',
+  Standby = 'STANDBY',
+  Starting = 'STARTING',
+  Stopped = 'STOPPED',
+  Stopping = 'STOPPING'
+}
 
 /** Response for SmartKnob operations */
 export type SmartKnobResponse = {
@@ -813,6 +877,8 @@ export type Subscription = {
   __typename?: 'Subscription';
   /** Subscribe to events with optional filtering */
   event: Event;
+  /** System lifecycle/health events */
+  systemEvent: SystemEvent;
 };
 
 
@@ -820,6 +886,14 @@ export type SubscriptionEventArgs = {
   deviceId?: InputMaybe<Scalars['String']['input']>;
   types?: InputMaybe<Array<InputMaybe<EventType>>>;
 };
+
+
+export type SubscriptionSystemEventArgs = {
+  deviceId?: InputMaybe<Scalars['String']['input']>;
+};
+
+/** System lifecycle/health event types */
+export type SystemEvent = HeartbeatEvent | ReadyAckEvent | ReadyBeaconEvent | ServiceStateChangeEvent;
 
 /** System startup event from SmartKnob */
 export type SystemStartupEvent = Event & {
@@ -1207,7 +1281,7 @@ export type SetHapticsConfigMutationVariables = Exact<{
 }>;
 
 
-export type SetHapticsConfigMutation = { __typename?: 'Mutation', sendHapticsConfig: { __typename?: 'HapticsConfig', id: string, name: string, description?: string | null, isActive: boolean, configId: string, angle: number, detentCount?: number | null, snapDetents?: boolean | null, strength?: number | null, firstEndStop?: number | null, secondEndStop?: number | null, globalAngleRevolutionsOffset?: number | null } };
+export type SetHapticsConfigMutation = { __typename?: 'Mutation', sendHapticsConfig: { __typename?: 'HapticsConfigResponse', success: boolean, configId: string, message?: string | null, config?: { __typename?: 'HapticsConfig', id: string, name: string, description?: string | null, isActive: boolean, configId: string, angle: number, detentCount?: number | null, snapDetents?: boolean | null, strength?: number | null, firstEndStop?: number | null, secondEndStop?: number | null, globalAngleRevolutionsOffset?: number | null } | null } };
 
 export const SmartKnobStatusFragmentFragmentDoc = gql`
     fragment SmartKnobStatusFragment on SmartKnobStatus {
@@ -2093,7 +2167,12 @@ export type GetHapticsConfigQueryResult = Apollo.QueryResult<GetHapticsConfigQue
 export const SetHapticsConfigDocument = gql`
     mutation SetHapticsConfig($config: HapticsConfigInput!) {
   sendHapticsConfig(config: $config) {
-    ...HapticsConfigFragment
+    success
+    configId
+    message
+    config {
+      ...HapticsConfigFragment
+    }
   }
 }
     ${HapticsConfigFragmentFragmentDoc}`;

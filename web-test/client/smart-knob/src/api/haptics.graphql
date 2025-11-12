@@ -32,6 +32,11 @@ query GetHapticsConfig($deviceId: String!) {
 # Mutation to send haptics configuration
 mutation SetHapticsConfig($config: HapticsConfigInput!) {
   sendHapticsConfig(config: $config) {
-    ...HapticsConfigFragment
+    success
+    configId
+    message
+    config {
+      ...HapticsConfigFragment
+    }
   }
 }

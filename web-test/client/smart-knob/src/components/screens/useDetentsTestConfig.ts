@@ -65,14 +65,23 @@ export const useDetentsTestConfig = () => {
       console.log('🔍 [Frontend] Sending config to device:', configToSend)
       console.log('🔍 [Frontend] GraphQL config:', graphqlConfig)
       
-      await setHapticsConfig({
+      const result = await setHapticsConfig({
         variables: {
           config: graphqlConfig
         }
       })
-      console.log('✅ Detents test config sent to device:', configToSend)
-      setLastSendSuccess(true)
-      setOriginalConfig(configToSend) // Update original config after successful send
+      
+      if (result.data?.sendHapticsConfig?.success) {
+        console.log('✅ Detents test config sent to device:', configToSend)
+        console.log('✅ Device response:', result.data.sendHapticsConfig.message)
+        setLastSendSuccess(true)
+        setOriginalConfig(configToSend) // Update original config after successful send
+      } else {
+        const errorMsg = result.data?.sendHapticsConfig?.message || 'Config was not applied successfully'
+        console.error('❌ Config not applied:', errorMsg)
+        setLastSendSuccess(false)
+        setLastSendError(errorMsg)
+      }
     } catch (error) {
       console.error('❌ Failed to send detents test config:', error)
       setLastSendSuccess(false)
