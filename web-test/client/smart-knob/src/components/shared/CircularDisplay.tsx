@@ -17,7 +17,7 @@ export const CircularDisplay: React.FC<CircularDisplayProps> = ({ children, clas
             cy="100"
             r="90"
             fill="none"
-            stroke="#333"
+            stroke="var(--color-bg-tertiary)"
             strokeWidth="2"
           />
           
@@ -28,7 +28,7 @@ export const CircularDisplay: React.FC<CircularDisplayProps> = ({ children, clas
             cx="100"
             cy="100"
             r="4"
-            fill="#00ff00"
+            fill="var(--color-primary)"
           />
         </svg>
       </div>
@@ -45,7 +45,7 @@ interface AngleIndicatorProps {
 
 export const AngleIndicator: React.FC<AngleIndicatorProps> = ({ 
   angle, 
-  color = '#00ff00', 
+  color = 'var(--color-primary)', 
   strokeWidth = 4,
   innerRadius = 15
 }) => {

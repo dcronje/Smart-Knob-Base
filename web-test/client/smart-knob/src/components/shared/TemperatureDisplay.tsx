@@ -86,15 +86,19 @@ export const TemperatureDisplay: React.FC<TemperatureDisplayProps> = ({ deviceId
   }, [temperatureWarning, temperatureCritical])
 
   const getIconColor = () => {
-    if (temperatureCritical) return '#ff4444'
-    if (temperatureWarning) return '#ffaa00'
-    return '#888888'
+    if (temperatureCritical) return 'var(--color-error)'
+    if (temperatureWarning) return 'var(--color-primary)'
+    return 'var(--color-text-tertiary)'
   }
 
   return (
     <div className="temperature-display">
-      <div className="temperature-info">
-        <span className="temperature-value">{currentTemperature.toFixed(1)}°C</span>
+      <div className="cyberpunk-box cyberpunk-box-black">
+        <div className="cyberpunk-box-inner">
+          <div className="temperature-info">
+            <span className="temperature-value">{currentTemperature.toFixed(1)}°C</span>
+          </div>
+        </div>
       </div>
       
       {(temperatureWarning || temperatureCritical) && (

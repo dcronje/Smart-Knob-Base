@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { gql } from '@apollo/client'
 import { useApolloClient } from '@apollo/client/react'
+import './SystemStatus.css'
 
 const SYSTEM_EVENT_SUB = gql`
   subscription SystemEvent($deviceId: String) {
@@ -52,8 +53,12 @@ export function SystemStatus({ deviceId }: Props) {
   }, [client, deviceId])
 
   return (
-    <div style={{ fontSize: 12, color: '#8fa', whiteSpace: 'nowrap' }}>
-      {status}
+    <div className="system-status">
+      <div className="cyberpunk-box">
+        <div className="cyberpunk-box-inner">
+          {status.toUpperCase()}
+        </div>
+      </div>
     </div>
   )
 }

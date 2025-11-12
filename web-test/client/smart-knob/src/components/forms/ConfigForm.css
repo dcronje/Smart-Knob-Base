@@ -62,22 +62,24 @@
 .apply-config-button {
   width: 100%;
   padding: 12px;
-  background: #00ff00;
-  color: black;
+  background: var(--color-primary);
+  color: var(--color-text-primary);
   border: none;
-  border-radius: 4px;
+  border-radius: 0;
   font-size: 16px;
   font-weight: bold;
   cursor: pointer;
   transition: background-color 0.2s;
+  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
+  position: relative;
 }
 
 .apply-config-button:hover:not(:disabled) {
-  background: #00cc00;
+  background: var(--color-primary-hover);
 }
 
 .apply-config-button:active:not(:disabled) {
-  background: #00aa00;
+  background: var(--color-primary-active);
 }
 
 .apply-config-button:disabled {

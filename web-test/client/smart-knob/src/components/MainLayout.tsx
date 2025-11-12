@@ -34,7 +34,7 @@ export const MainLayout = () => {
                 cy="100"
                 r="90"
                 fill="none"
-                stroke="#333"
+                stroke="var(--color-bg-tertiary)"
                 strokeWidth="2"
               />
             </svg>

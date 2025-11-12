@@ -1,0 +1,17 @@
+/* Label Component Styles */
+.label {
+  display: block;
+  color: var(--color-text-on-dark);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  font-family: var(--font-family-primary);
+  margin-bottom: var(--spacing-xs);
+}
+
+.label-required .label-asterisk {
+  color: var(--color-error);
+  margin-left: 4px;
+}
+

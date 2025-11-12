@@ -1,68 +1,231 @@
+/* Japanese Futuristic Industrial Theme - Global Variables */
 :root {
-  font-family: system-ui, Avenir, Helvetica, Arial, sans-serif;
-  line-height: 1.5;
-  font-weight: 400;
-
-  color-scheme: light dark;
-  color: rgba(255, 255, 255, 0.87);
-  background-color: #242424;
-
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  /* Color Palette - Orange, White, Medium Grey, Black */
+  --color-primary: #FF6B35;        /* Vibrant orange - primary accent */
+  --color-primary-hover: #FF8C5A;  /* Lighter orange for hover states */
+  --color-primary-active: #E55A2B; /* Darker orange for active states */
+  --color-primary-light: rgba(255, 107, 53, 0.1);  /* Light orange background */
+  --color-primary-medium: rgba(255, 107, 53, 0.2); /* Medium orange background */
+  --color-primary-dark: rgba(255, 107, 53, 0.3);  /* Dark orange background */
+  
+  --color-text-primary: #0A0A0A;    /* Black - primary text (for white background) */
+  --color-text-secondary: #666666; /* Medium grey - secondary text */
+  --color-text-tertiary: #999999;  /* Medium grey - tertiary text */
+  --color-text-muted: #666666;     /* Dark grey - muted text */
+  --color-text-on-dark: #FFFFFF;    /* White - text for dark backgrounds */
+  
+  --color-bg-primary: #0A0A0A;     /* Deep black - main background */
+  --color-bg-secondary: #1A1A1A;   /* Dark grey - secondary background */
+  --color-bg-tertiary: #2A2A2A;    /* Medium dark grey - tertiary background */
+  --color-bg-elevated: rgba(255, 255, 255, 0.05);  /* Elevated surfaces */
+  --color-bg-overlay: rgba(0, 0, 0, 0.8);          /* Overlay backgrounds */
+  --color-bg-white: #FFFFFF;        /* Pure white - main panel background */
+  
+  --color-border-primary: rgba(0, 0, 0, 0.1);         /* Subtle borders (for white bg) */
+  --color-border-secondary: rgba(0, 0, 0, 0.2);       /* Medium borders (for white bg) */
+  --color-border-accent: rgba(255, 107, 53, 0.3);     /* Orange accent borders */
+  --color-border-on-dark: rgba(255, 255, 255, 0.1);   /* Borders for dark backgrounds */
+  
+  --color-success: #4CAF50;         /* Success states (green) */
+  --color-warning: #FF6B35;        /* Warning states (orange) */
+  --color-error: #FF4444;           /* Error states (red) */
+  --color-info: #2196F3;           /* Info states (blue) */
+  
+  /* Typography - Apple-inspired modern fonts */
+  --font-family-primary: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 
+                         'Helvetica Neue', 'Segoe UI', 'Roboto', 'Arial', sans-serif;
+  --font-family-mono: 'SF Mono', 'Monaco', 'Menlo', 'Consolas', 'Courier New', monospace;
+  
+  /* Font Sizes */
+  --font-size-xs: 11px;
+  --font-size-sm: 13px;
+  --font-size-base: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 18px;
+  --font-size-xl: 20px;
+  --font-size-2xl: 24px;
+  --font-size-3xl: 32px;
+  
+  /* Font Weights */
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  
+  /* Spacing */
+  --spacing-xs: 4px;
+  --spacing-sm: 8px;
+  --spacing-md: 12px;
+  --spacing-lg: 16px;
+  --spacing-xl: 20px;
+  --spacing-2xl: 24px;
+  --spacing-3xl: 32px;
+  
+  /* Border Radius */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-full: 50%;
+  
+  /* Shadows */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 10px 20px rgba(0, 0, 0, 0.5);
+  
+  /* Transitions */
+  --transition-fast: 0.15s ease;
+  --transition-base: 0.2s ease;
+  --transition-slow: 0.3s ease;
 }
 
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-a:hover {
-  color: #535bf2;
+/* Base Styles */
+* {
+  box-sizing: border-box;
 }
 
 body {
   margin: 0;
-  display: flex;
-  place-items: center;
-  min-width: 320px;
-  min-height: 100vh;
+  padding: 0;
+  font-family: var(--font-family-primary);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-normal);
+  line-height: 1.5;
+  color: var(--color-text-primary);
+  background-color: var(--color-bg-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
-h1 {
-  font-size: 3.2em;
-  line-height: 1.1;
+#root {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
 }
 
+/* Typography */
+h1, h2, h3, h4, h5, h6 {
+  margin: 0;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+h1 { font-size: var(--font-size-3xl); }
+h2 { font-size: var(--font-size-2xl); }
+h3 { font-size: var(--font-size-xl); }
+h4 { font-size: var(--font-size-lg); }
+
+p {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+/* Links */
+a {
+  color: var(--color-primary);
+  text-decoration: none;
+  transition: color var(--transition-fast);
+}
+
+a:hover {
+  color: var(--color-primary-hover);
+}
+
+/* Buttons - Base Styles */
 button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  background-color: #1a1a1a;
+  font-family: var(--font-family-primary);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-medium);
+  border: none;
+  border-radius: var(--radius-md);
   cursor: pointer;
-  transition: border-color 0.25s;
-}
-button:hover {
-  border-color: #646cff;
-}
-button:focus,
-button:focus-visible {
-  outline: 4px auto -webkit-focus-ring-color;
+  transition: all var(--transition-base);
+  outline: none;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    color: #213547;
-    background-color: #ffffff;
-  }
-  a:hover {
-    color: #747bff;
-  }
-  button {
-    background-color: #f9f9f9;
-  }
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Global Button Class - Can be applied to any button for consistent styling */
+.btn-global {
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
+  position: relative;
+  font-weight: var(--font-weight-bold);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+/* Reusable bordered box with cut-off corners - Use wrapper pattern */
+.cyberpunk-box {
+  position: relative;
+  display: inline-block;
+  padding: 2px;
+  background: var(--color-primary);
+  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
+  -webkit-clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
+}
+
+.cyberpunk-box-inner {
+  background: var(--color-bg-white);
+  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
+  -webkit-clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
+  padding: var(--spacing-sm) var(--spacing-md);
+}
+
+.cyberpunk-box-black {
+  background: var(--color-bg-primary);
+}
+
+.cyberpunk-box-black .cyberpunk-box-inner {
+  background: var(--color-bg-white);
+}
+
+/* Inputs */
+input, select, textarea {
+  font-family: var(--font-family-primary);
+  font-size: var(--font-size-base);
+  color: var(--color-text-primary);
+  background-color: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border-primary);
+  border-radius: var(--radius-sm);
+  padding: var(--spacing-sm) var(--spacing-md);
+  transition: all var(--transition-fast);
+}
+
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px var(--color-primary-light);
+}
+
+input::placeholder {
+  color: var(--color-text-tertiary);
+}
+
+/* Scrollbar Styling */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-bg-secondary);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-bg-tertiary);
+  border-radius: var(--radius-sm);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-muted);
+}
+
+/* Selection */
+::selection {
+  background-color: var(--color-primary);
+  color: var(--color-text-primary);
 }

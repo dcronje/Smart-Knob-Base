@@ -35,33 +35,33 @@
   left: 50%;
   transform: translate(-50%, -50%);
   text-align: center;
-  color: white;
+  color: var(--color-text-primary);
   pointer-events: none;
 }
 
 .current-angle {
-  font-size: 24px;
-  font-weight: bold;
-  margin-bottom: 8px;
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-bold);
+  margin-bottom: var(--spacing-sm);
 }
 
 .last-detent {
-  font-size: 16px;
-  color: #888;
+  font-size: var(--font-size-md);
+  color: var(--color-text-tertiary);
 }
 
 .config-panel {
   width: 300px;
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 8px;
-  padding: 20px;
+  background: var(--color-bg-elevated);
+  border-radius: var(--radius-lg);
+  padding: var(--spacing-xl);
   backdrop-filter: blur(10px);
 }
 
 .config-panel h3 {
-  margin: 0 0 20px 0;
-  color: white;
-  font-size: 18px;
+  margin: 0 0 var(--spacing-xl) 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-lg);
 }
 
 .form-group {
@@ -71,50 +71,52 @@
 .form-group label {
   display: block;
   margin-bottom: 5px;
-  color: white;
-  font-size: 14px;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
 }
 
 .form-group input {
   width: 100%;
-  padding: 8px 12px;
-  border: 1px solid #555;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.1);
-  color: white;
-  font-size: 14px;
+  padding: var(--spacing-sm) var(--spacing-md);
+  border: 1px solid var(--color-border-primary);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
 }
 
 .form-group input:focus {
   outline: none;
-  border-color: #00ff00;
-  box-shadow: 0 0 0 2px rgba(0, 255, 0, 0.2);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px var(--color-primary-light);
 }
 
 .form-group input::placeholder {
-  color: #888;
+  color: var(--color-text-tertiary);
 }
 
 .apply-config-button {
   width: 100%;
   padding: 12px;
-  background: #00ff00;
-  color: black;
+  background: var(--color-primary);
+  color: var(--color-text-primary);
   border: none;
-  border-radius: 4px;
+  border-radius: 0;
   font-size: 16px;
   font-weight: bold;
   cursor: pointer;
   margin-top: 20px;
   transition: background-color 0.2s;
+  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
+  position: relative;
 }
 
 .apply-config-button:hover {
-  background: #00cc00;
+  background: var(--color-primary-hover);
 }
 
 .apply-config-button:active {
-  background: #00aa00;
+  background: var(--color-primary-active);
 }
 
 /* Detent notch animations */
@@ -136,7 +138,7 @@
 
 /* End stop notch styles */
 .end-stop-notch {
-  stroke: #ffaa00;
+  stroke: var(--color-primary);
   stroke-width: 4;
   stroke-dasharray: 4 4;
 }
@@ -156,34 +158,34 @@
 }
 
 .status-sending {
-  color: #ffaa00;
-  background: rgba(255, 170, 0, 0.1);
+  color: var(--color-primary);
+  background: var(--color-primary-light);
 }
 
 .status-ready {
-  color: #00ff00;
-  background: rgba(0, 255, 0, 0.1);
+  color: var(--color-primary);
+  background: var(--color-primary-light);
 }
 
 /* Config ID display */
 .config-id-display {
-  margin-bottom: 15px;
-  padding: 8px 12px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  font-size: 14px;
+  margin-bottom: var(--spacing-lg);
+  padding: var(--spacing-sm) var(--spacing-md);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border-primary);
+  font-size: var(--font-size-sm);
   text-align: center;
 }
 
 .config-id-label {
-  color: #888;
-  margin-right: 8px;
+  color: var(--color-text-tertiary);
+  margin-right: var(--spacing-sm);
 }
 
 .config-id-value {
-  color: #00ff00;
-  font-family: 'Courier New', monospace;
+  color: var(--color-primary);
+  font-family: var(--font-family-mono);
   font-weight: bold;
   letter-spacing: 1px;
 }

@@ -1,6 +1,33 @@
 import React from 'react'
 import './DetentsTestConfigPanel.css'
 
+// Status Icons
+const SuccessIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="20 6 9 17 4 12"></polyline>
+  </svg>
+)
+
+const ErrorIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <line x1="18" y1="6" x2="6" y2="18"></line>
+    <line x1="6" y1="6" x2="18" y2="18"></line>
+  </svg>
+)
+
+const LoadingIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
+  </svg>
+)
+
+const PendingIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="10"></circle>
+    <polyline points="12 6 12 12 16 14"></polyline>
+  </svg>
+)
+
 interface DetentsTestConfig {
   detentCount: number
   strength: number
@@ -48,10 +75,16 @@ export const DetentsTestConfigPanel: React.FC<DetentsTestConfigPanelProps> = ({
       {/* Status indicator */}
       <div className="config-status">
         {configLoading ? (
-          <span className="status-sending">🔄 Sending config to device...</span>
+          <span className="status-sending">
+            <LoadingIcon />
+            <span>Sending config to device...</span>
+          </span>
         ) : lastSendError ? (
           <div className="status-error-container">
-            <span className="status-error">❌ {lastSendError}</span>
+            <span className="status-error">
+              <ErrorIcon />
+              <span>{lastSendError}</span>
+            </span>
             <button 
               className="retry-button"
               onClick={onRetry}
@@ -61,9 +94,15 @@ export const DetentsTestConfigPanel: React.FC<DetentsTestConfigPanelProps> = ({
             </button>
           </div>
         ) : lastSendSuccess ? (
-          <span className="status-ready">✅ Config sent to device</span>
+          <span className="status-ready">
+            <SuccessIcon />
+            <span>Config sent to device</span>
+          </span>
         ) : (
-          <span className="status-pending">⏳ Ready to send config</span>
+          <span className="status-pending">
+            <PendingIcon />
+            <span>Ready to send config</span>
+          </span>
         )}
       </div>
       
@@ -95,11 +134,11 @@ export const DetentsTestConfigPanel: React.FC<DetentsTestConfigPanelProps> = ({
           {/* Detent Count Slider */}
           <div className="slider-group">
             <label className="slider-label">
-              Detent Count: {config.detentCount}
+              Detent Count: {config.detentCount} {config.detentCount === 0 && '(Disabled)'}
             </label>
             <input
               type="range"
-              min="1"
+              min="0"
               max={maxDetentCount}
               step="1"
               value={config.detentCount}

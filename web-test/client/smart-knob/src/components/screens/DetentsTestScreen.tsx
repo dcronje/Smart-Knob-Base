@@ -270,7 +270,9 @@ export const DetentsTestScreen = () => {
       {/* Angle Display */}
       <AngleDisplay 
         currentAngle={angle}
-        subtitle={`DETENT: ${lastDetentReached !== null ? lastDetentReached : '--'}`}
+        subtitle={currentConfig?.currentHapticsConfig?.detentCount === 0 
+          ? 'DETENTS DISABLED' 
+          : `DETENT: ${lastDetentReached !== null ? lastDetentReached : '--'}`}
       />
     </CircularDisplay>
   )
@@ -295,7 +297,7 @@ const DetentNotch: React.FC<DetentNotchProps> = ({ angle, isActive }) => {
   const innerY = centerY - (radius - 8) * Math.cos(angleRad)
   
   const strokeWidth = isActive ? 6 : 2
-  const strokeColor = isActive ? '#00ff00' : '#888'
+  const strokeColor = isActive ? 'var(--color-primary)' : 'var(--color-text-muted)'
   
   return (
     <line
@@ -362,7 +364,7 @@ const EndStopNotch: React.FC<EndStopNotchProps> = ({
     return (
       <path
         d={arcPath}
-        stroke="#ff8800"
+        stroke="var(--color-primary)"
         strokeWidth="8"
         fill="none"
         className="end-stop-arc"
@@ -376,7 +378,7 @@ const EndStopNotch: React.FC<EndStopNotchProps> = ({
         y1={innerY}
         x2={outerX}
         y2={outerY}
-        stroke="#ffaa00"
+        stroke="var(--color-primary)"
         strokeWidth="4"
         strokeDasharray="4 4"
         className="end-stop-notch"

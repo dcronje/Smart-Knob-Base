@@ -1,0 +1,88 @@
+/* Select Component Styles */
+.select-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  margin-bottom: var(--spacing-md);
+}
+
+.select-label {
+  margin-bottom: var(--spacing-xs);
+}
+
+.select-container {
+  position: relative;
+  width: 100%;
+}
+
+.select-field {
+  width: 100%;
+  padding: var(--spacing-sm) var(--spacing-md);
+  padding-right: calc(var(--spacing-md) + 20px);
+  border: none;
+  border-radius: 0;
+  background: var(--color-primary);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  font-family: var(--font-family-primary);
+  font-weight: var(--font-weight-bold);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
+  -webkit-clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
+  transition: all var(--transition-base);
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  cursor: pointer;
+}
+
+.select-field:hover:not(:disabled) {
+  background: var(--color-primary-hover);
+}
+
+.select-field:focus {
+  background: var(--color-primary-hover);
+  box-shadow: 0 0 0 2px var(--color-primary-light);
+}
+
+.select-field:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-tertiary);
+}
+
+.select-field option {
+  background: var(--color-bg-primary);
+  color: var(--color-text-on-dark);
+}
+
+.select-field.select-error {
+  background: var(--color-error);
+  color: var(--color-text-primary);
+}
+
+.select-field.select-full-width {
+  width: 100%;
+}
+
+.select-chevron {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-text-primary);
+  font-size: 8px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.select-error-message {
+  color: var(--color-error);
+  font-size: var(--font-size-xs);
+  margin-top: var(--spacing-xs);
+  font-family: var(--font-family-mono);
+}
+
