@@ -4,9 +4,10 @@ import './CircularDisplay.css'
 interface CircularDisplayProps {
   children: React.ReactNode
   className?: string
+  hideCenterDot?: boolean
 }
 
-export const CircularDisplay: React.FC<CircularDisplayProps> = ({ children, className = '' }) => {
+export const CircularDisplay: React.FC<CircularDisplayProps> = ({ children, className = '', hideCenterDot = false }) => {
   return (
     <div className={`circular-display ${className}`}>
       <div className="circle-container">
@@ -23,13 +24,15 @@ export const CircularDisplay: React.FC<CircularDisplayProps> = ({ children, clas
           
           {children}
           
-          {/* Center dot */}
-          <circle
-            cx="100"
-            cy="100"
-            r="4"
-            fill="var(--color-primary)"
-          />
+          {/* Center dot - only show if not hidden */}
+          {!hideCenterDot && (
+            <circle
+              cx="100"
+              cy="100"
+              r="4"
+              fill="var(--color-primary)"
+            />
+          )}
         </svg>
       </div>
     </div>

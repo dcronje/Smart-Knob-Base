@@ -1,0 +1,19 @@
+/* Volume Test Screen Styles */
+.volume-percentage-text {
+  font-size: 32px;
+  font-weight: var(--font-weight-bold);
+  pointer-events: none;
+  user-select: none;
+}
+
+.volume-percentage-symbol {
+  font-size: 20px;
+  font-weight: var(--font-weight-bold);
+  pointer-events: none;
+  user-select: none;
+}
+
+.volume-fill {
+  transition: y 0.1s ease-out, height 0.1s ease-out;
+}
+

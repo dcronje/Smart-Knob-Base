@@ -3,18 +3,22 @@ import { useEventsSubscription } from '../hooks/api'
 import { DetentsTestScreen } from './screens/DetentsTestScreen'
 import { DetentsTestConfigPanel } from './screens/DetentsTestConfigPanel'
 import { useDetentsTestConfig } from './screens/useDetentsTestConfig'
+import { VolumeTestScreen } from './screens/VolumeTestScreen'
+import { VolumeTestConfigPanel } from './screens/VolumeTestConfigPanel'
+import { useVolumeTestConfig } from './screens/useVolumeTestConfig'
 import { ConfigPanel } from './ConfigPanel'
 import { TemperatureDisplay } from './shared/TemperatureDisplay'
 import { SystemStatus } from './shared/SystemStatus'
 import './MainLayout.css'
 
-type DisplayType = 'default' | 'detents-test'
+type DisplayType = 'default' | 'detents-test' | 'volume-test'
 
 export const MainLayout = () => {
   const [displayType, setDisplayType] = useState<DisplayType>('default')
 
-  // Always call the hook to avoid conditional hook calls
+  // Always call the hooks to avoid conditional hook calls
   const detentsTestConfig = useDetentsTestConfig()
+  const volumeTestConfig = useVolumeTestConfig()
   
   // Subscribe to events for real-time angle updates
   const { data: eventsData } = useEventsSubscription()
@@ -23,6 +27,8 @@ export const MainLayout = () => {
     switch (displayType) {
       case 'detents-test':
         return <DetentsTestScreen />
+      case 'volume-test':
+        return <VolumeTestScreen />
       case 'default':
       default:
         return (
@@ -57,6 +63,7 @@ export const MainLayout = () => {
           >
             <option value="default">Default</option>
             <option value="detents-test">Detents Test</option>
+            <option value="volume-test">Volume Test</option>
           </select>
         </div>
         
@@ -72,6 +79,20 @@ export const MainLayout = () => {
             onConfigChange={detentsTestConfig.handleConfigChange}
             onSendConfig={detentsTestConfig.sendConfig}
             onRetry={detentsTestConfig.retrySendConfig}
+          />
+        )}
+        
+        {displayType === 'volume-test' && (
+          <VolumeTestConfigPanel
+            config={volumeTestConfig.config}
+            configId={volumeTestConfig.configId}
+            configLoading={volumeTestConfig.configLoading}
+            lastSendError={volumeTestConfig.lastSendError}
+            lastSendSuccess={volumeTestConfig.lastSendSuccess}
+            hasChanges={volumeTestConfig.hasChanges}
+            onConfigChange={volumeTestConfig.handleConfigChange}
+            onSendConfig={volumeTestConfig.sendConfig}
+            onRetry={volumeTestConfig.retrySendConfig}
           />
         )}
       </div>
