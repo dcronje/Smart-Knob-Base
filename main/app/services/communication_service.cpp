@@ -404,7 +404,7 @@ SimpleHapticsConfig CommunicationService::decodeHapticsConfigSimple(const uint8_
     // Config ID length (1 byte)
     uint8_t config_id_len = data[offset++];
     
-    if (length < 1 + config_id_len + 24) { // 1 + config_id_len + 6*4 bytes for floats/ints
+    if (length < 1 + config_id_len + 25) { // 1 + config_id_len + 1 (snap_detents) + 6*4 bytes for floats/ints
         ESP_LOGW(TAG, "Haptics config data too short for config_id_len %d: %zu bytes", config_id_len, length);
         return config;
     }
@@ -424,6 +424,10 @@ SimpleHapticsConfig CommunicationService::decodeHapticsConfigSimple(const uint8_
     memcpy(&config.detent_count, data + offset, 4);
     offset += 4;
     
+    // Snap detents (1 byte) - 0 = false, 1 = true
+    config.snap_detents = (data[offset] != 0);
+    offset += 1;
+    
     // Strength (4 bytes, little-endian)
     memcpy(&config.strength, data + offset, 4);
     offset += 4;
@@ -440,8 +444,8 @@ SimpleHapticsConfig CommunicationService::decodeHapticsConfigSimple(const uint8_
     memcpy(&config.global_angle_revolutions_offset, data + offset, 4);
     offset += 4;
     
-    ESP_LOGI(TAG, "Decoded haptics config: ID='%s', Angle=%.1f, Detents=%d, Strength=%.1f, EndStops=%.1f,%.1f, RevolutionsOffset=%d",
-             config.config_id, config.angle, config.detent_count, config.strength, 
+    ESP_LOGI(TAG, "Decoded haptics config: ID='%s', Angle=%.1f, Detents=%d, SnapDetents=%s, Strength=%.1f, EndStops=%.1f,%.1f, RevolutionsOffset=%d",
+             config.config_id, config.angle, config.detent_count, config.snap_detents ? "true" : "false", config.strength, 
              config.first_end_stop, config.second_end_stop, config.global_angle_revolutions_offset);
     
     return config;
@@ -667,6 +671,7 @@ SimpleHapticsConfig CommunicationService::convertHapticsToSimple(const Haptics& 
     // Copy other fields
     simpleConfig.angle = haptics.angle;
     simpleConfig.detent_count = haptics.detentCount.value_or(0);
+    simpleConfig.snap_detents = haptics.snapDetents.value_or(false);
     simpleConfig.strength = haptics.strength.value_or(1.0f);
     simpleConfig.first_end_stop = haptics.firstEndStop.value_or(-1.0f);
     simpleConfig.second_end_stop = haptics.secondEndStop.value_or(-1.0f);

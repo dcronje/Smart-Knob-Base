@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { useEventsSubscription } from '../hooks/api'
 import { DetentsTestScreen } from './screens/DetentsTestScreen'
 import { DetentsTestConfigPanel } from './screens/DetentsTestConfigPanel'
@@ -15,6 +15,8 @@ type DisplayType = 'default' | 'detents-test' | 'volume-test'
 
 export const MainLayout = () => {
   const [displayType, setDisplayType] = useState<DisplayType>('default')
+  const previousDisplayTypeRef = useRef<DisplayType | null>(null)
+  const isInitialMount = useRef(true)
 
   // Always call the hooks to avoid conditional hook calls
   const detentsTestConfig = useDetentsTestConfig()
@@ -22,6 +24,38 @@ export const MainLayout = () => {
   
   // Subscribe to events for real-time angle updates
   const { data: eventsData } = useEventsSubscription()
+  
+  // Send config to device when switching screens
+  useEffect(() => {
+    // Skip on initial mount
+    if (isInitialMount.current) {
+      isInitialMount.current = false
+      previousDisplayTypeRef.current = displayType
+      return
+    }
+    
+    const previousDisplayType = previousDisplayTypeRef.current
+    
+    // Only send config if we're switching TO a test screen (not from one)
+    // This ensures the device gets the correct config when switching screens
+    if (displayType === 'detents-test' && previousDisplayType !== 'detents-test') {
+      // Small delay to ensure hooks are ready
+      const timer = setTimeout(() => {
+        detentsTestConfig.sendConfig()
+      }, 100)
+      previousDisplayTypeRef.current = displayType
+      return () => clearTimeout(timer)
+    } else if (displayType === 'volume-test' && previousDisplayType !== 'volume-test') {
+      // Small delay to ensure hooks are ready
+      const timer = setTimeout(() => {
+        volumeTestConfig.sendConfig()
+      }, 100)
+      previousDisplayTypeRef.current = displayType
+      return () => clearTimeout(timer)
+    }
+    
+    previousDisplayTypeRef.current = displayType
+  }, [displayType, detentsTestConfig.sendConfig, volumeTestConfig.sendConfig])
   
   const renderDisplay = () => {
     switch (displayType) {

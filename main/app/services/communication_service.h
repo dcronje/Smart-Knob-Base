@@ -60,6 +60,7 @@ typedef struct {
     char config_id[32];
     float angle;
     uint32_t detent_count;
+    bool snap_detents;
     float strength;
     float first_end_stop;
     float second_end_stop;

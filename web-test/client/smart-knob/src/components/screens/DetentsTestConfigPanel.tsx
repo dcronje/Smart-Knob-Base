@@ -35,6 +35,7 @@ interface DetentsTestConfig {
   firstEndStop: number | null
   secondEndStop: number | null
   globalAngleRevolutionsOffset: number | null
+  snapDetents: boolean
 }
 
 interface DetentsTestConfigPanelProps {
@@ -161,6 +162,19 @@ export const DetentsTestConfigPanel: React.FC<DetentsTestConfigPanelProps> = ({
               onChange={(e) => onConfigChange('strength', parseFloat(e.target.value))}
               className="slider"
             />
+          </div>
+
+          {/* Enable Snapping Checkbox */}
+          <div className="checkbox-group">
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={config.snapDetents}
+                onChange={(e) => onConfigChange('snapDetents', e.target.checked)}
+                className="checkbox"
+              />
+              Enable Snapping to Detents
+            </label>
           </div>
 
           {/* First End Stop */}

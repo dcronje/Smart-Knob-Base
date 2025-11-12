@@ -8,6 +8,7 @@ interface DetentsTestConfig {
   firstEndStop: number | null
   secondEndStop: number | null
   globalAngleRevolutionsOffset: number | null
+  snapDetents: boolean
 }
 
 export const useDetentsTestConfig = () => {
@@ -25,6 +26,7 @@ export const useDetentsTestConfig = () => {
     firstEndStop: null,
     secondEndStop: null,
     globalAngleRevolutionsOffset: null,
+    snapDetents: true,
   }
 
   const [config, setConfig] = useState<DetentsTestConfig>(defaultConfig)
@@ -55,7 +57,7 @@ export const useDetentsTestConfig = () => {
         configId: configId,
         angle: configToSend.startAngle,
         detentCount: configToSend.detentCount,
-        snapDetents: true, // Always snap to detents in test mode
+        snapDetents: configToSend.snapDetents,
         strength: configToSend.strength,
         firstEndStop: configToSend.firstEndStop ?? undefined,
         secondEndStop: configToSend.secondEndStop ?? undefined,

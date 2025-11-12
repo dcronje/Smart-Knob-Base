@@ -332,7 +332,7 @@ extern "C" void app_main(void) {
                 .configId = std::string(config.config_id),
                 .angle = config.angle,
                 .detentCount = std::optional<int>(config.detent_count),
-                .snapDetents = std::nullopt,
+                .snapDetents = std::optional<bool>(config.snap_detents),
                 .strength = std::optional<float>(config.strength),
                 .firstEndStop = (config.first_end_stop >= 0.0f) ? std::optional<float>(config.first_end_stop) : std::nullopt,
                 .secondEndStop = (config.second_end_stop >= 0.0f) ? std::optional<float>(config.second_end_stop) : std::nullopt,
