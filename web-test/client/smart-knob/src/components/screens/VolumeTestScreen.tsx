@@ -121,7 +121,7 @@ export const VolumeTestScreen = () => {
     const bottomY = centerY + radius
     const topY = bottomY - fillHeight
     
-    const percentageValue = percentage.toFixed(1)
+    const percentageValue = Math.round(percentage).toString()
     
     return (
       <g>
@@ -181,7 +181,7 @@ export const VolumeTestScreen = () => {
           textAnchor="middle"
           dominantBaseline="middle"
           className="volume-percentage-text"
-          fill="var(--color-text-primary)"
+          fill="var(--color-bg-white)"
           mask="url(#filledMaskSimple)"
           clipPath="url(#textCircleClip)"
         >
@@ -208,7 +208,7 @@ export const VolumeTestScreen = () => {
           textAnchor="middle"
           dominantBaseline="middle"
           className="volume-percentage-symbol"
-          fill="var(--color-text-primary)"
+          fill="var(--color-bg-white)"
           mask="url(#filledMaskSimple)"
           clipPath="url(#textCircleClip)"
         >
